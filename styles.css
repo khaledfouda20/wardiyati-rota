@@ -2104,3 +2104,59 @@ html[data-theme="light"] #view-chat .chat-compose{background:rgba(255,255,255,.8
   border:.5px solid rgba(255,255,255,.9) !important;box-shadow:0 10px 24px rgba(15,23,42,.12) !important}
 html[data-theme="dark"] #view-chat .chat-compose{background:rgba(14,22,40,.78) !important;
   -webkit-backdrop-filter:blur(24px) saturate(180%) !important;backdrop-filter:blur(24px) saturate(180%) !important}
+
+/* ============================================================
+   الخلفية الحيّة — حقول لونية تنساب ببطء خلف الزجاج
+   تُضاف بعد ملف التصميم ولا تعدّل منه شيئًا.
+   كل ما يتحرك هنا: transform فقط (translate / scale / rotate)،
+   على طبقات مُركَّبة، بلا أي تغيير في التخطيط أو الفلاتر.
+   ============================================================ */
+
+#bgfx{overflow:hidden;contain:paint}
+#bgfx .orb{will-change:transform;transform-origin:50% 50%;backface-visibility:hidden}
+
+/* الوضع الداكن: أعمق وأغنى، كما في مرجع Gemini */
+html[data-theme="dark"] #bgfx .orb{opacity:.30 !important}
+/* الوضع الفاتح: هادئ وباهت */
+html[data-theme="light"] #bgfx .orb{opacity:.17 !important}
+
+@keyframes orbDriftA{
+  0%  {transform:translate3d(0,0,0) scale(1,1) rotate(0deg)}
+  30% {transform:translate3d(18%,-12%,0) scale(1.14,.90) rotate(6deg)}
+  55% {transform:translate3d(34%,4%,0) scale(.92,1.12) rotate(-4deg)}
+  80% {transform:translate3d(10%,16%,0) scale(1.06,.98) rotate(3deg)}
+  100%{transform:translate3d(0,0,0) scale(1,1) rotate(0deg)}
+}
+@keyframes orbDriftB{
+  0%  {transform:translate3d(0,0,0) scale(1,1)}
+  35% {transform:translate3d(-16%,14%,0) scale(.90,1.16)}
+  65% {transform:translate3d(-28%,-6%,0) scale(1.12,.94)}
+  100%{transform:translate3d(0,0,0) scale(1,1)}
+}
+@keyframes orbDriftC{
+  0%  {transform:translate3d(0,0,0) scale(1,1) rotate(0deg)}
+  40% {transform:translate3d(-12%,-18%,0) scale(1.10,1.06) rotate(-5deg)}
+  70% {transform:translate3d(12%,-8%,0) scale(.94,.92) rotate(4deg)}
+  100%{transform:translate3d(0,0,0) scale(1,1) rotate(0deg)}
+}
+
+@media (prefers-reduced-motion: no-preference){
+  #bgfx .orb{
+    animation-iteration-count:infinite;
+    animation-timing-function:cubic-bezier(.45,.05,.55,.95);
+    animation-fill-mode:both;
+  }
+  /* مدد مختلفة وإزاحات سالبة: لا تتزامن الحركات ولا يظهر خط إعادة */
+  #bgfx .orb.o1{animation-name:orbDriftA;animation-duration:38s;animation-delay:-7s}
+  #bgfx .orb.o2{animation-name:orbDriftB;animation-duration:33s;animation-delay:-19s}
+  #bgfx .orb.o3{animation-name:orbDriftC;animation-duration:44s;animation-delay:-12s}
+  #bgfx .orb.o4{animation-name:orbDriftB;animation-duration:29s;animation-delay:-24s}
+  #bgfx .orb.o5{animation-name:orbDriftA;animation-duration:35s;animation-delay:-16s}
+  #bgfx .orb.o6{animation-name:orbDriftC;animation-duration:41s;animation-delay:-28s}
+}
+
+/* احترام تقليل الحركة: مشهد ثابت تمامًا، بلا أي حركة */
+@media (prefers-reduced-motion: reduce){
+  #bgfx,#bgfx::before,#bgfx::after,#bgfx .orb{animation:none !important}
+  #bgfx .orb{transform:none !important;will-change:auto}
+}
