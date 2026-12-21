@@ -1875,3 +1875,13 @@ html[data-theme="dark"] .btn.btn-ghost{background:rgba(12,20,38,.55) !important;
 
 html[data-theme="light"] .dist-date-t{color:#0b1220 !important}
 html[data-theme="light"] .dist-date-s{color:#475569 !important}
+
+/* الوضع الفاتح: نصوص الرأس الباهتة */
+html[data-theme="light"]{--hdr-sub:#5b6b84}
+html[data-theme="light"] .who-label,html[data-theme="light"] .month-sub,html[data-theme="light"] .hdr-unit{color:#5b6b84 !important}
+
+/* سطح المكتب: المحادثة بعرض معقول ومساحة أسفل الشريط */
+@media (min-width:900px){
+  #view-chat{max-width:760px;margin-left:auto;margin-right:auto}
+  .app-main{padding-bottom:calc(var(--tab-h) + 150px + env(safe-area-inset-bottom))}
+}
