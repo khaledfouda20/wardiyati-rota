@@ -1,0 +1,4472 @@
+/* توزيع الورديات — منطق الواجهة (بدون أي مكتبات) */
+(function () {
+  'use strict';
+
+  var D = window.ROTA_DATA, H = D.helpers, SH = D.SHIFTS, ORDER = D.ORDER;
+  var STORE_KEY = 'nurseRota.v1';
+
+  var MONTH_NAMES = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
+    'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+  var DOW = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+  var WEEK_HEAD = ['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة'];
+
+  var $ = function (sel, root) { return (root || document).querySelector(sel); };
+  var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
+
+  /* ---------- الحالة ---------- */
+  var auth = null, db = null;
+  var DAYS = 'days', SWAPS = 'swaps', STAFF = 'staff', USERS = 'users', CHAT = 'chat', NOTIFS = 'notifications';
+
+  /* إشعارات الهاتف: لا شيء يُعرض ولا يُحمَّل قبل ضبط معرّف OneSignal */
+  var PUSH = { appId: (window.PUSH_APP_ID || '') };
+
+  var state = {
+    ready: false,
+    uid: null,
+    me: null,
+    role: null,
+    email: null,
+    staff: [],
+    assignments: {},
+    dayStatus: {},
+    locks: {},
+    drafts: [],
+    swaps: [],
+    wishes: [],
+    wishDraft: null,
+    wishSeen: undefined,
+    view: 'calendar',
+    monthIdx: 0,
+    adminDay: null,
+    adminQ: '',
+    staffQ: '',
+    wiz: null,
+    chat: [],
+    chatLimit: 30,
+    chatUnsub: null,
+    chatSeen: 0,
+    chatUnread: 0,
+    chatBuilt: false,
+    chatTab: 'group',
+    chatMode: null,
+    chatTopId: null,
+    dms: [],
+    dmUnsub: null,
+    dmReads: {},
+    dmUnread: {},
+    dmWith: null,
+    dmMsgs: [],
+    dmMsgUnsub: null,
+    notifs: [],
+    notifUnsub: null,
+    notifUnread: 0,
+    wishTab: 'review',
+    wishOpen: {},
+    penalties: [],
+    penUnsub: null,
+    penBuilt: false,
+    penQ: '',
+    penMonth: '',
+    penDraft: null
+  };
+
+  /* لا يوجد حفظ محلي: كل شيء يُحفظ في قاعدة البيانات على الخادم. */
+  function save() { }
+
+  /* ---------- مساعدات ---------- */
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function nurseById(id) {
+    if (id === D.HEAD.id) return D.HEAD;
+    for (var i = 0; i < D.STAFF.length; i++) if (D.STAFF[i].id === id) return D.STAFF[i];
+    var S = D.SUPERVISORS || [];
+    for (var j = 0; j < S.length; j++) if (S[j].id === id) return S[j];
+    return { id: id, name: 'غير معروف', job: '' };
+  }
+  function initials(name) {
+    var parts = String(name).trim().split(/\s+/);
+    return (parts[0] || '').charAt(0) + (parts[1] ? parts[1].charAt(0) : '');
+  }
+  /* صورة الحساب محفوظة في سجل الكادر لكل ممرضة، وتُقرأ منه في الترويسة والمحادثة */
+  function photoOf(id) {
+    var n = nurseById(id);
+    return (n && n.photo) ? n.photo : '';
+  }
+  function avatarHTML(id, cls) {
+    var n = nurseById(id), ph = n && n.photo;
+    if (ph) return '<span class="' + cls + '"><img src="' + esc(ph) + '" alt=""></span>';
+    return '<span class="' + cls + '">' + esc(initials(n.name)) + '</span>';
+  }
+  function dayOf(k) { return state.assignments[k] || H.emptyDay(); }
+  function myShiftOn(k, nurseId) {
+    var list = shiftsOn(k, nurseId);
+    return list.length ? list[0] : null;
+  }
+  function isToday(k) { return k === H.key(D.TODAY.y, D.TODAY.m, D.TODAY.d); }
+  function todayKey() { return H.key(D.TODAY.y, D.TODAY.m, D.TODAY.d); }
+  function isDraft(k) { return state.drafts.indexOf(k) !== -1; }
+  function dowName(k) { return DOW[H.parseKey(k).getDay()]; }
+  function fmtLong(k) { var d = H.parseKey(k); return DOW[d.getDay()] + ' ' + d.getDate() + ' ' + MONTH_NAMES[d.getMonth()]; }
+  function fmtShort(k) { var d = H.parseKey(k); return d.getDate() + ' ' + MONTH_NAMES[d.getMonth()]; }
+  function timeLabel(type) {
+    var s = SH[type];
+    return s.start + ' – ' + s.end;
+  }
+  function monthInfo() { return D.MONTHS[state.monthIdx]; }
+  function monthDays() {
+    var mi = monthInfo();
+    return H.daysInMonth(mi.y, mi.m);
+  }
+  function monthKeys() {
+    var mi = monthInfo(), n = H.daysInMonth(mi.y, mi.m), out = [];
+    for (var d = 1; d <= n; d++) out.push(H.key(mi.y, mi.m, d));
+    return out;
+  }
+  function assignedCount(k) {
+    var day = dayOf(k), c = 0;
+    for (var i = 0; i < ORDER.length; i++) c += day[ORDER[i]].length;
+    return c;
+  }
+  function requiredCount() { return D.REQUIREMENT.day + D.REQUIREMENT.night; }
+  function shiftsOn(k, nurseId) {
+    var day = dayOf(k), out = [];
+    for (var i = 0; i < ORDER.length; i++) if ((day[ORDER[i]] || []).indexOf(nurseId) !== -1) out.push(ORDER[i]);
+    return out;
+  }
+  function isDup(k, nurseId) { return shiftsOn(k, nurseId).length > 1; }
+  function dupTag(k, nurseId) { return isDup(k, nurseId) ? '<span class="dupm">×2</span>' : ''; }
+  function pendingFor(nurseId) {
+    return state.swaps.filter(function (s) {
+      return s.status === 'pending' && (s.requesterId === nurseId || s.targetId === nurseId);
+    });
+  }
+
+  /* ---------- عناصر مشتركة ---------- */
+  function pill(type, text) {
+    return '<span class="pill t-' + type + '">' + (text || SH[type].short) + '</span>';
+  }
+  function legend() {
+    return '<div class="legend3">' +
+      ORDER.map(function (t) {
+        return '<span class="lg"><span class="lg-r"><i class="dot t-' + t + '"></i>' + SH[t].label + '</span>' +
+          '<span class="lg-h num">' + SH[t].start + '–' + SH[t].end + '</span></span>';
+      }).join('') + '</div>';
+  }
+  function demoNote() { return ''; }
+
+  function toast(msg) {
+    var el = $('#toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(function () { el.classList.remove('show'); }, 2200);
+  }
+
+  /* ---------- الهيدر ---------- */
+  function applyDept() {
+    var hu = $('.hdr-unit'); if (hu) hu.textContent = D.DEPT;
+    var gu = $('.gate-unit'); if (gu) gu.textContent = D.DEPT;
+    document.title = 'توزيع الورديات – ' + D.DEPT;
+  }
+
+  function renderHeader() {
+    applyDept();
+    var me = nurseById(state.me);
+    $('#whoName').textContent = me.name.split(' ').slice(0, 2).join(' ');
+    var whoAv = $('#whoAvatar');
+    if (whoAv) {
+      if (me.photo) whoAv.innerHTML = '<img src="' + esc(me.photo) + '" alt="">';
+      else whoAv.textContent = initials(me.name);
+    }
+    var nb = $('#notifBadge');
+    if (nb) { nb.hidden = !(state.notifUnread > 0); nb.textContent = state.notifUnread; }
+    var cb = $('#chatBadge');
+    var chatTotal = (state.chatUnread || 0) + dmUnreadTotal();
+    if (cb) { cb.hidden = !(chatTotal > 0); cb.textContent = chatTotal; }
+    var mi = monthInfo();
+    $('#monthLabel').textContent = MONTH_NAMES[mi.m - 1] + ' ' + mi.y;
+    var drafts = state.drafts.length;
+    var sub = $('#monthSub');
+    if (drafts) {
+      sub.textContent = drafts + (drafts === 1 ? ' يوم قيد التعديل' : ' أيام قيد التعديل');
+    } else {
+      sub.textContent = 'التوزيع معتمد ومنشور';
+    }
+    $('[data-action="month-prev"]').disabled = state.monthIdx === 0;
+    $('[data-action="month-next"]').disabled = state.monthIdx === D.MONTHS.length - 1;
+
+    var badge = $('#swapBadge');
+    var mine = pendingFor(state.me);
+    badge.hidden = mine.length === 0;
+    badge.textContent = mine.length;
+
+    var wb = $('#wishBadge');
+    if (wb) {
+      var pc = (state.wishes || []).filter(function (w) { return w.status === 'pending'; }).length;
+      var show = (state.role === 'head' || state.role === 'supervisor') && pc > 0;
+      wb.hidden = !show;
+      wb.textContent = pc;
+    }
+    var wl = $('#wishTabLbl');
+    if (wl) wl.textContent = (state.role === 'head' || state.role === 'supervisor') ? 'الرغبات' : 'رغباتي';
+  }
+
+  /* ---------- تقويمي ---------- */
+  /* ---------- قفل الأيام المنتهية ---------- */
+  function lockRec(k) { return state.locks[k] || null; }
+  function isLocked(k) {
+    if (!(k < todayKey())) return false;
+    var r = lockRec(k);
+    return !(r && r.locked === false);
+  }
+  function lockNote(k) {
+    var r = lockRec(k);
+    if (r && r.locked === false && r.unlockedByName) {
+      return 'مفتوح للتعديل: ' + r.unlockedByName;
+    }
+    return '';
+  }
+  function lockBanner(k) {
+    if (!isLocked(k)) {
+      var n = lockNote(k);
+      return n ? '<div class="lock-note">' + esc(n) + '</div>' : '';
+    }
+    return '<div class="lock-banner">🔒 يوم منتهٍ — للقراءة فقط. لا يمكن تعديل الورديات أو الرغبات أو التبديلات في هذا اليوم.</div>';
+  }
+  function guardLocked(k) {
+    if (!isLocked(k)) return true;
+    toast('هذا اليوم منتهٍ ولا يمكن تعديله');
+    return false;
+  }
+
+
+  function calStampNow() {
+    var list = myShiftsForExport().map(function (s) { return s.dateKey + ':' + s.start + '-' + s.end + (s.overnight ? 'N' : ''); });
+    return list.join('|');
+  }
+  function calLeadValue() {
+    var el = document.getElementById('calLeadInline');
+    return el ? el.value : (localStorage.getItem('wd_callead') || '2');
+  }
+  function calCard() {
+    var stamp = calStampNow();
+    var saved = localStorage.getItem('wd_calstamp_' + state.me) || '';
+    var changed = !!saved && saved !== stamp;
+    var leads = [['1', 'قبل ساعة'], ['2', 'قبل ساعتين'], ['4', 'قبل 4 ساعات'], ['12', 'قبل 12 ساعة'], ['24', 'قبل يوم']];
+    var cur = localStorage.getItem('wd_callead') || '2';
+    var opts = leads.map(function (l) {
+      return '<option value="' + l[0] + '"' + (l[0] === cur ? ' selected' : '') + '>' + l[1] + '</option>';
+    }).join('');
+    var badge = changed
+      ? '<div class="small" style="color:#b45309;font-weight:800;margin-bottom:2px">وردياتك تغيّرت — حدّثي التقويم</div>'
+      : '';
+    return '<div class="card card-tight" style="margin-top:10px">' +
+      '<div class="sec-head" style="margin-bottom:6px"><span class="sec-title">أضف وردياتي إلى التقويم</span>' +
+      '<span class="sec-note">ملف واحد يُحدّث نفس الورديات</span></div>' +
+      badge +
+      '<div class="small muted" style="margin-bottom:8px">افتحي الملف على هاتفك مرة واحدة، ويُنبّهك قبل كل وردية. عند تغيير أي وردية نزّليه مرة أخرى.</div>' +
+      '<div style="display:flex;gap:8px;align-items:center">' +
+        '<label class="small muted" style="flex:0 0 auto">التنبيه</label>' +
+        '<select class="gate-in" id="calLeadInline" style="flex:1;min-width:0">' + opts + '</select>' +
+        '<button type="button" class="btn btn-primary" style="flex:0 0 auto;padding:0 14px" data-action="cal-add">أضف وردياتي إلى التقويم</button>' +
+      '</div>' +
+      '</div>';
+  }
+
+  /* ---------- التوزيعة اليومية: الغرف أولاً ---------- */
+  var DIST_CASES = ['1401','1402','1403','1404','1405','1406','1407','1408','1409','1410',
+                    '1411','1412','1413','1414','1415','1416','1417','1418','1419','1420',
+                    'لينك','علاجات','متوسطة'];
+  var DIST_TASKS = ['لينك','علاجات','متوسطة'];
+  /* القائمة الوحيدة: أضف رقم غرفة هنا فقط وتظهر في كل الشاشات */
+  var DIST_ROOMS = DIST_CASES.filter(function (c) { return /^14\d\d$/.test(c); });
+  var SLOT_LIST = DIST_ROOMS.concat(DIST_TASKS);
+  function isTaskSlot(s) { return DIST_TASKS.indexOf(s) >= 0; }
+
+  function distKey() {
+    if (!state.distDate) state.distDate = todayKey();
+    return state.distDate;
+  }
+  function distRows(k) {
+    var out = [], seen = {};
+    var day = (state.assignments[k] && state.assignments[k].day) || [];
+    var night = (state.assignments[k] && state.assignments[k].night) || [];
+    var morning = (state.assignments[k] && state.assignments[k].morning) || [];
+    var afternoon = (state.assignments[k] && state.assignments[k].afternoon) || [];
+    day.forEach(function (id) {
+      if (seen[id]) return; seen[id] = 1;
+      out.push({ id: id, code: night.indexOf(id) >= 0 ? '24' : 'L' });
+    });
+    night.forEach(function (id) {
+      if (seen[id]) return; seen[id] = 1;
+      out.push({ id: id, code: 'N' });
+    });
+    morning.forEach(function (id) {
+      if (seen[id]) return; seen[id] = 1;
+      out.push({ id: id, code: 'M' });
+    });
+    afternoon.forEach(function (id) {
+      if (seen[id]) return; seen[id] = 1;
+      out.push({ id: id, code: 'A' });
+    });
+    return out;
+  }
+  function shiftKey(k, delta) {
+    var p = String(k).split('-');
+    var dt = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]));
+    dt.setUTCDate(dt.getUTCDate() + delta);
+    var m = String(dt.getUTCMonth() + 1), d = String(dt.getUTCDate());
+    return dt.getUTCFullYear() + '-' + (m.length < 2 ? '0' + m : m) + '-' + (d.length < 2 ? '0' + d : d);
+  }
+  function loadDist() {
+    var k = distKey();
+    return db.collection('dists').doc(k).get().then(function (d) {
+      var data = (d.exists && d.data()) || {};
+      state.dist = { rooms: data.rooms || {}, tasks: data.tasks || {}, carried: false };
+      if (!Object.keys(state.dist.rooms).length) {
+        var steps = [1, 2, 3, 4, 5, 6, 7];
+        var chain = Promise.resolve(null);
+        steps.forEach(function (i) {
+          chain = chain.then(function (found) {
+            if (found) return found;
+            var pk = shiftKey(k, -i);
+            return db.collection('dists').doc(pk).get().then(function (pd) {
+              var pv = (pd.exists && pd.data()) || {};
+              var filled = Object.keys(pv.rooms || {}).filter(function (x) { return pv.rooms[x] && pv.rooms[x].nurse; });
+              if (filled.length) return { rooms: pv.rooms, key: pk };
+              return null;
+            }).catch(function () { return null; });
+          });
+        });
+        return chain.then(function (found) {
+          if (found) {
+            state.dist.rooms = found.rooms;
+            state.dist.carried = true;
+            state.dist.carriedFrom = found.key;
+          }
+          renderDist();
+        }).catch(function () { renderDist(); });
+      }
+      renderDist();
+    }).catch(function (e) { if (window.console) console.error(e); renderDist(); });
+  }
+  function distNurseName(id) {
+    if (!id) return '';
+    var n = nurseById(id);
+    return n ? n.name : id;
+  }
+  function distCodeOf(id) {
+    var k = distKey();
+    var a = state.assignments[k] || {};
+    var d = (a.day || []).indexOf(id) >= 0, n = (a.night || []).indexOf(id) >= 0;
+    if (d && n) return '24';
+    if (d) return 'L';
+    if (n) return 'N';
+    return '';
+  }
+  function renderDist() {
+    var k = distKey();
+    var canEdit = (state.role === 'head' || state.role === 'supervisor') && k >= todayKey();
+    var rooms = (state.dist && state.dist.rooms) || {};
+    var tasks = (state.dist && state.dist.tasks) || {};
+
+    var strip = SLOT_LIST.map(function (room) {
+      var rec = rooms[room] || {};
+      var nid = rec.nurse || '';
+      var short = nid ? distNurseName(nid).split(' ').slice(0, 2).join(' ') : '';
+      return '<span class="room-chip' + (isTaskSlot(room) ? ' task' : '') + (nid ? ' on' : '') + '"' + (canEdit ? ' data-action="room-edit" data-room="' + esc(room) + '"' : '') + '>' +
+        esc(room) + (nid ? ' <small>' + esc(short) + '</small>' : '') + '</span>';
+    }).join('');
+
+    var rows = distRows(k).map(function (r) {
+      var list = tasks[r.id] || [];
+      var chips = [], fromName = '';
+      SLOT_LIST.forEach(function (slot) {
+        var rc = rooms[slot] || {};
+        if (rc.nurse !== r.id) return;
+        chips.push('<span class="case-pill ' + (isTaskSlot(slot) ? 'task' : 'room') + (canEdit ? ' tap' : '') + '"' +
+          (canEdit ? ' data-action="slot-clear" data-slot="' + esc(slot) + '" role="button" tabindex="0"' : '') + '>' + esc(slot) + '</span>');
+        if (!isTaskSlot(slot) && rc.from && !fromName) fromName = rc.from;
+      });
+      list.forEach(function (c) { if (SLOT_LIST.indexOf(c) < 0) chips.push('<span class="case-pill task">' + esc(c) + '</span>'); });
+      if (fromName) chips.push('<span class="case-pill from">من: ' + esc(fromName) + '</span>');
+      var mine = (r.id === state.me);
+      return '<tr' + (mine ? ' class="me"' : '') + '>' +
+        '<td class="c-name">' + esc(distNurseName(r.id)) + (mine ? ' <span class="dist-you">أنتِ</span>' : '') + '</td>' +
+        '<td><span class="dist-code c-' + esc(r.code) + '" style="width:30px;height:30px;font-size:11px">' + esc(r.code) + '</span></td>' +
+        '<td><div class="c-cases">' + (chips.length ? chips.join('') : '<span class="dist-empty">—</span>') + '</div></td>' +
+        (canEdit ? '<td><button type="button" class="dist-edit" data-action="dist-edit" data-key="' + esc(r.id) + '">تعديل</button></td>' : '') +
+        '</tr>';
+    }).join('');
+
+    var html = '<div class="dist-wrap">' +
+      '<div class="dist-date">' +
+        '<button type="button" class="dist-nav" data-action="dist-prev" aria-label="اليوم السابق">‹</button>' +
+        '<div class="dist-date-mid"><div class="dist-date-t">' + fmtLong(k) + '</div>' +
+        '<div class="dist-date-s">' + (canEdit ? 'الغرف والممرضات' : 'للقراءة فقط') +
+        (state.dist && state.dist.carried ? ' · منقولة من اليوم السابق' : '') + '</div></div>' +
+        '<button type="button" class="dist-nav" data-action="dist-next" aria-label="اليوم التالي">›</button>' +
+        '<button type="button" class="btn btn-ghost" style="grid-column:1/-1;min-height:38px;font-size:12px;margin-top:8px" data-action="dist-print">طباعة التوزيعة</button>' +
+      '</div>' +
+      '<div class="room-strip">' + strip + '</div>' +
+      (rows ? '<table class="dist-table"><thead><tr><th>الممرضة</th><th>الوردية</th><th>الحالات</th>' +
+        (canEdit ? '<th></th>' : '') + '</tr></thead><tbody>' + rows + '</tbody></table>'
+        : '<div class="dist-row one"><div class="dist-main" style="width:100%"><div class="dist-empty">لا يوجد توزيع ورديات لهذا اليوم بعد.</div></div></div>') +
+      '</div>';
+
+    var el = document.getElementById('view-dist');
+    if (el) el.innerHTML = html;
+  }
+
+  /* ---------- طباعة التوزيعة: غرف ومهام فقط، بلا أي بيانات مرضى ---------- */
+  function printDist() {
+    var k = distKey();
+    var rooms = (state.dist && state.dist.rooms) || {};
+    var rows = distRows(k).map(function (r) {
+      var chips = [];
+      SLOT_LIST.forEach(function (slot) {
+        if ((rooms[slot] || {}).nurse === r.id) chips.push(slot);
+      });
+      return { name: distNurseName(r.id), code: r.code, chips: chips };
+    });
+    var body = rows.map(function (r) {
+      return '<tr><td>' + esc(r.name) + '</td><td class="c">' + esc(r.code) + '</td><td>' +
+        (r.chips.length ? esc(r.chips.join(' · ')) : '—') + '</td></tr>';
+    }).join('');
+    var el = document.getElementById('printArea');
+    if (!el) { el = document.createElement('div'); el.id = 'printArea'; document.body.appendChild(el); }
+    el.innerHTML = '<div class="p-head"><div class="p-dept">' + esc(D.DEPT) + '</div>' +
+      '<div class="p-date">توزيع الورديات — ' + esc(fmtLong(k)) + '</div></div>' +
+      '<table class="p-table"><thead><tr><th>الممرضة</th><th>الوردية</th><th>الغرف والمهام</th></tr></thead><tbody>' +
+      (body || '<tr><td colspan="3">لا يوجد توزيع لهذا اليوم</td></tr>') + '</tbody></table>' +
+      '<div class="p-foot">' + esc(D.DEPT) + ' — طُبع في ' + esc(stampNow()) + '</div>';
+    window.print();
+  }
+
+  function openRoomEdit(room) {
+    var k = distKey();
+    var isTask = isTaskSlot(room);
+    var rec = ((state.dist || {}).rooms || {})[room] || {};
+    var rows = distRows(k);
+    var picker = rows.map(function (r) {
+      var on = rec.nurse === r.id;
+      var otherRoom = null;
+      var rooms = (state.dist || {}).rooms || {};
+      Object.keys(rooms).forEach(function (rr) { if (rr !== room && rooms[rr] && rooms[rr].nurse === r.id) otherRoom = rr; });
+      var disabled = !!otherRoom;
+      return '<button type="button" class="pick-row' + (on ? ' on' : '') + (disabled ? ' dim' : '') + '"' +
+        (disabled ? ' disabled' : ' data-action="room-pick" data-room="' + esc(room) + '" data-nurse="' + esc(r.id) + '"') + '>' +
+        '<span class="pick-main"><span class="pick-t">' + esc(distNurseName(r.id)) + '</span>' +
+        '<span class="pick-s">' + esc(r.code) + (disabled ? ' · في غرفة ' + esc(otherRoom) : '') + '</span></span></button>';
+    }).join('');
+    openSheet(sheetHead((isTask ? 'مهمة ' : 'غرفة ') + room, fmtLong(k)) +
+      (isTask ? '<div class="dist-empty" style="margin-bottom:8px">تُسند لممرضة واحدة فقط، وتُقفل بعد الإسناد.</div>' :
+      '<label class="gate-lbl">اسم المستلم منه (لليلي)</label>' +
+      '<input class="gate-in" id="roomFrom" value="' + esc(rec.from || '') + '" placeholder="اكتب الاسم">' +
+      '<button type="button" class="btn btn-primary btn-block" style="margin:10px 0" data-action="room-save-from" data-room="' + esc(room) + '">حفظ اسم المستلم منه</button>') +
+      '<button type="button" class="btn btn-ghost btn-block" style="margin-bottom:10px" data-action="room-clear" data-room="' + esc(room) + '">إفراغ الغرفة</button>' +
+      picker);
+  }
+  function saveRoom(room, nurseId, fromText) {
+    var k = distKey();
+    var ref = db.collection('dists').doc(k);
+    var force = window.__roomForce === room;
+    window.__roomForce = null;
+    return ref.get().then(function (doc) {
+      var data = doc.exists ? (doc.data() || {}) : {};
+      var rooms = data.rooms || {};
+      if (!Object.keys(rooms).length && state.dist && state.dist.carried) {
+        rooms = JSON.parse(JSON.stringify(state.dist.rooms || {}));
+      }
+      var cur = rooms[room] || {};
+      if (cur.nurse && nurseId && cur.nurse !== nurseId && !force) {
+        throw new Error('ROOM_TAKEN');
+      }
+      var rec = { nurse: nurseId || '' };
+      if (!nurseId) { /* clearing also drops the handover name */ }
+      else if (fromText !== undefined && fromText !== null) rec.from = fromText;
+      else if (cur.from) rec.from = cur.from;
+      rooms[room] = rec;
+      return ref.set({ rooms: rooms }).then(function () { return rooms; });
+    }).then(function (rooms) {
+      if (!state.dist) state.dist = { rooms: {}, tasks: {} };
+      state.dist.rooms = rooms;
+      state.dist.carried = false;
+      logChange('dist', 'توزيعة ' + k + ' — ' + room + ': ' + (nurseId ? distNurseName(nurseId) : 'فارغة'), { day: k });
+      try { closeSheet(); } catch (e1) {}
+      renderDist();
+    }).catch(function (e) {
+      if (e && e.message === 'ROOM_TAKEN') { toast('مسندة بالفعل لغيرها — غيّرها من صفها'); }
+      else { if (window.console) console.error(e); toast('تعذّر الحفظ'); }
+    });
+  }
+
+  function openDistEdit(nurseId) {
+    var k = distKey();
+    var rooms = (state.dist && state.dist.rooms) || {};
+    var opts = SLOT_LIST.map(function (slot) {
+      var owner = (rooms[slot] || {}).nurse || '';
+      var mine = owner === nurseId;
+      var taken = !!owner && !mine;
+      return '<button type="button" class="case-pill' + (isTaskSlot(slot) ? ' task' : ' room') + (mine ? ' on' : '') + (taken ? ' dim' : '') + '"' +
+        (taken ? ' disabled' : ' data-action="slot-take" data-slot="' + esc(slot) + '" data-nurse="' + esc(nurseId) + '"') + '>' +
+        esc(slot) + (taken ? ' · ' + esc(distNurseName(owner).split(' ')[0]) : '') + '</button>';
+    }).join('');
+    openSheet(sheetHead('إسناد ' + distNurseName(nurseId), fmtLong(k)) +
+      '<div class="dist-empty" style="margin-bottom:8px">كل غرفة ومهمة تُسند مرة واحدة. ما هو مسند لغيرها يظهر مقفولاً.</div>' +
+      '<div class="case-grid">' + opts + '</div>');
+  }
+  function saveDist(nurseId, list) {
+    var k = distKey();
+    var tasks = JSON.parse(JSON.stringify((state.dist && state.dist.tasks) || {}));
+    tasks[nurseId] = list;
+    db.collection('dists').doc(k).set({ tasks: tasks }, { merge: true }).then(function () {
+      if (!state.dist) state.dist = { rooms: {}, tasks: {} };
+      state.dist.tasks = tasks;
+      logChange('dist', 'مهام ' + k + ' — ' + distNurseName(nurseId) + ': ' + (list.join(', ') || 'بدون'), { day: k });
+      try { closeSheet(); } catch (e1) {}
+      renderDist();
+    }).catch(function (e) { if (window.console) console.error(e); toast('تعذّر الحفظ'); });
+  }
+  function toggleDistCase(nurseId, code) {
+    if (!state.dist) state.dist = { rooms: {}, tasks: {} };
+    if (!state.dist.tasks) state.dist.tasks = {};
+    var cur = (state.dist.tasks[nurseId] || []).slice();
+    var i = cur.indexOf(code);
+    if (i >= 0) cur.splice(i, 1); else cur.push(code);
+    state.dist.tasks[nurseId] = cur;
+    saveDist(nurseId, cur);
+    openDistEdit(nurseId);
+  }
+  function removeDistCase(nurseId, code) {
+    var cur = ((state.dist && state.dist.tasks && state.dist.tasks[nurseId]) || []).filter(function (c) { return c !== code; });
+    saveDist(nurseId, cur);
+  }
+
+
+  /* ---------- السمة: داكنة افتراضياً ---------- */
+  (function () {
+    var t = 'dark';
+    try { t = localStorage.getItem('rota-theme') || 'light'; } catch (e) {}
+    document.documentElement.setAttribute('data-theme', t);
+    window.__setTheme = function (v) {
+      document.documentElement.setAttribute('data-theme', v);
+      try { localStorage.setItem('rota-theme', v); } catch (e) {}
+    };
+  })();
+
+  /* ---------- خلفية متحركة بسيطة ---------- */
+  (function () {
+    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var el = document.getElementById('bgfx');
+    if (!el) { el = document.createElement('div'); el.id = 'bgfx'; document.body.insertBefore(el, document.body.firstChild); }
+    /* كتل ضوئية مرئية خلف الزجاج: تُعطي الـ backdrop-filter شيئاً يكسره */
+    ['o1', 'o2', 'o3', 'o4', 'o5', 'o6'].forEach(function (c) {
+      var i = document.createElement('i'); i.className = 'orb ' + c; el.appendChild(i);
+    });
+    if (reduce) return;
+    var tx = 0, ty = 0, cx = 0, cy = 0, raf = null;
+    function tick() {
+      cx += (tx - cx) * 0.08; cy += (ty - cy) * 0.08;
+      el.style.transform = 'translate3d(' + cx.toFixed(2) + 'px,' + cy.toFixed(2) + 'px,0) scale(1.06)';
+      if (Math.abs(tx - cx) > 0.1 || Math.abs(ty - cy) > 0.1) raf = requestAnimationFrame(tick); else raf = null;
+    }
+    function kick() { if (!raf) raf = requestAnimationFrame(tick); }
+    window.addEventListener('pointermove', function (e) {
+      tx = (e.clientX / window.innerWidth - 0.5) * -18;
+      ty = (e.clientY / window.innerHeight - 0.5) * -14;
+      kick();
+    }, { passive: true });
+    window.addEventListener('scroll', function () {
+      ty = Math.max(-24, Math.min(24, -window.scrollY * 0.03));
+      kick();
+    }, { passive: true });
+    window.__bgReady = 1;
+  })();
+  function renderCalendar() {
+    var me = state.me;
+    var mi = monthInfo(), days = monthDays();
+    var first = H.key(mi.y, mi.m, 1);
+    var offset = (H.parseKey(first).getDay() + 1) % 7; /* السبت = 0 */
+
+    var counts = { day: 0, night: 0 }, hours = 0;
+    var cells = '';
+    for (var b = 0; b < offset; b++) cells += '<span class="day blank" aria-hidden="true"></span>';
+
+    for (var d = 1; d <= days; d++) {
+      var k = H.key(mi.y, mi.m, d);
+      var types = shiftsOn(k, me);
+      var type = types.length ? types[0] : null;
+      var cls = 'day';
+      if (isToday(k)) cls += ' today';
+      for (var ti = 0; ti < types.length; ti++) { counts[types[ti]]++; hours += SH[types[ti]].hours; }
+      if (types.length) cls += ' worked';
+      if (isDraft(k)) cls += ' draft';
+      if (isLocked(k)) cls += ' locked';
+      var inner = '<span class="day-num num">' + d + '</span>';
+      if (isLocked(k)) inner += '<span class="lockglyph" aria-hidden="true">🔒</span>';
+      for (var tj = 0; tj < types.length; tj++) inner += pill(types[tj]);
+      if (types.length > 1) inner += '<span class="dupm">×2</span>';
+      cells += '<button type="button" class="' + cls + '" data-action="open-day" data-key="' + k +
+        '" aria-label="' + fmtLong(k) + (type ? ' — وردية ' + SH[type].label : '') + '">' + inner + '</button>';
+    }
+
+    var nowKey = todayKey();
+    var upcoming = [];
+    var keys = Object.keys(state.assignments).sort();
+    for (var i = 0; i < keys.length && upcoming.length < 4; i++) {
+      if (keys[i] < nowKey) continue;
+      var t = myShiftOn(keys[i], me);
+      if (t) upcoming.push({ k: keys[i], t: t });
+    }
+
+    var headNote = '';
+    var isHead = me === D.HEAD.id;
+    if (state.role === 'supervisor') {
+      headNote = '<div class="card card-tight" style="display:flex;gap:10px;align-items:center">' +
+        '<div style="flex:1;min-width:0">' +
+          '<div class="sec-title">أنتِ مسجّلة كمشرفة</div>' +
+          '<div class="small muted">تطّلعين على توزيع القسم والتقارير. التعديل والنشر لرئيسة التمريض.</div>' +
+        '</div>' +
+        '<button type="button" class="btn btn-ghost" style="min-height:40px;font-size:12.5px;padding:0 12px" data-action="go-dept">القسم</button>' +
+      '</div>';
+    }
+    if (isHead) {
+      headNote = '<div class="card card-tight" style="display:flex;gap:10px;align-items:center">' +
+        '<div style="flex:1;min-width:0">' +
+          '<div class="sec-title">أنتِ مسجّلة كرئيسة التمريض</div>' +
+          '<div class="small muted">رئيسة التمريض لا تُدرَج في جدول الورديات. تابعي القسم أو عدّلي المسودة.</div>' +
+        '</div>' +
+        '<button type="button" class="btn btn-ghost" style="min-height:40px;font-size:12.5px;padding:0 12px" data-action="go-dept">القسم</button>' +
+      '</div>';
+    }
+
+    var html = demoNote() + headNote + legend() +
+      '<div class="stats">' +
+        '<div class="stat t-day"><div class="stat-num num">' + counts.day + '</div><div class="stat-lbl">نهاري</div></div>' +
+        '<div class="stat t-night"><div class="stat-num num">' + counts.night + '</div><div class="stat-lbl">ليلي</div></div>' +
+        '<div class="stat"><div class="stat-num num">' + hours + '</div><div class="stat-lbl">ساعات</div></div>' +
+      '</div>' +
+      '<div class="card">' +
+        '<div class="sec-head"><span class="sec-title">' + MONTH_NAMES[mi.m - 1] + ' ' + mi.y + '</span>' +
+        '<span class="sec-note">اضغط على أي يوم للتفاصيل</span></div>' +
+        '<div class="week-head">' + WEEK_HEAD.map(function (w) { return '<span>' + w + '</span>'; }).join('') + '</div>' +
+        '<div class="month-grid">' + cells + '</div>' +
+      '</div>' + calCard();
+
+    if (upcoming.length) {
+      html += '<div class="card"><div class="sec-head"><span class="sec-title">وردياتي القادمة</span>' +
+        '<span class="sec-note">' + upcoming.length + ' وردية</span></div>' +
+        upcoming.map(function (u) {
+          return '<button type="button" class="pick-row" data-action="open-day" data-key="' + u.k + '">' +
+            '<span class="pill t-' + u.t + '" style="width:26px;flex:0 0 26px">' + SH[u.t].short + '</span>' +
+            '<span class="pick-main"><span class="pick-t">' + fmtLong(u.k) + '</span>' +
+            '<span class="pick-s">' + SH[u.t].label + ' · <span class="num">' + timeLabel(u.t) + '</span>' +
+            (SH[u.t].overnight ? ' (حتى صباح اليوم التالي)' : '') + '</span></span>' +
+            '<span class="pick-chev">›</span></button>';
+        }).join('') + '</div>';
+    }
+
+    $('#view-calendar').innerHTML = html;
+  }
+  /* ---------- الرئيسية: لوحة المعلومات ---------- */
+  function dashCoverage(k) {
+    var day = dayOf(k), got = 0, need = 0;
+    for (var i = 0; i < ORDER.length; i++) {
+      var req = (D.REQUIREMENT || {})[ORDER[i]] || 0;
+      if (!req) continue;
+      need += req;
+      got += Math.min((day[ORDER[i]] || []).length, req);
+    }
+    return { got: got, need: need, short: Math.max(0, need - got) };
+  }
+
+  function dashIco(path) {
+    return '<span class="dc-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" ' +
+      'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + path + '</svg></span>';
+  }
+
+  function dashSkeleton() {
+    return '<div class="dash-skel" aria-hidden="true">' +
+      '<div class="skel wide"></div><div class="skel"></div><div class="skel"></div>' +
+      '<div class="skel"></div><div class="skel"></div><div class="skel wide"></div></div>';
+  }
+
+  function renderHome() {
+    var box = $('#view-home');
+    if (!box) return;
+    if (!state.ready) { box.innerHTML = dashSkeleton(); return; }
+
+    var tk = todayKey();
+    var me = nurseById(state.me);
+    var hh = new Date().getHours();
+    var hi = (hh >= 5 && hh < 12) ? 'صباح الخير'
+           : (hh >= 12 && hh < 17) ? 'طاب يومك'
+           : (hh >= 17 && hh < 22) ? 'مساء الخير'
+           : 'سهرة طيبة';
+
+    /* ورديات اليوم */
+    var today = dayOf(tk), todayTotal = 0, todayBits = [];
+    for (var i = 0; i < ORDER.length; i++) {
+      var n = (today[ORDER[i]] || []).length;
+      todayTotal += n;
+      todayBits.push('<span class="pill t-' + ORDER[i] + '" style="width:20px;flex:0 0 20px;font-size:10px">' + SH[ORDER[i]].short + '</span><span class="num" style="font-size:10.5px">' + n + '</span>');
+    }
+
+    /* التغطية */
+    var cov = dashCoverage(tk);
+    var pct = cov.need ? Math.min(100, Math.round(cov.got / cov.need * 100)) : 0;
+
+    /* الأسبوع القادم */
+    var chart = '', max = 1, weekTotal = 0, chartDays = [];
+    for (var c = 0; c < 7; c++) {
+      var ck = H.shiftKey(tk, c), cn = assignedCount(ck);
+      chartDays.push({ k: ck, n: cn });
+      if (cn > max) max = cn;
+      weekTotal += cn;
+    }
+    chart = chartDays.map(function (d) {
+      var p = Math.round(6 + (max ? d.n / max : 0) * 84);
+      return '<button type="button" class="dbar' + (d.k === tk ? ' t-today' : '') + '" data-action="open-day" data-key="' + d.k +
+        '" aria-label="' + fmtLong(d.k) + ' — ' + d.n + ' إسناد">' +
+        '<span class="dbar-num num">' + d.n + '</span>' +
+        '<span class="dbar-fill" style="height:' + p + 'px"></span>' +
+        '<span class="dbar-lbl">' + DOW[H.parseKey(d.k).getDay()] + '</span></button>';
+    }).join('');
+
+    /* تغطية الشهر */
+    var mi = monthInfo(), mdays = monthDays();
+    var offset = (H.parseKey(H.key(mi.y, mi.m, 1)).getDay() + 1) % 7;
+    var heat = '';
+    for (var b = 0; b < offset; b++) heat += '<span class="dcell blank" aria-hidden="true"></span>';
+    var full = 0, part = 0;
+    for (var d = 1; d <= mdays; d++) {
+      var dk = H.key(mi.y, mi.m, d), c2 = dashCoverage(dk);
+      var r = c2.need ? c2.got / c2.need : 0;
+      var cls = 'dcell';
+      if (r >= 1) { cls += ' full'; full++; }
+      else if (r > 0) { cls += ' part'; part++; }
+      if (dk === tk) cls += ' today';
+      heat += '<button type="button" class="' + cls + '" data-action="open-day" data-key="' + dk +
+        '" aria-label="' + fmtLong(dk) + '">' + d + '</button>';
+    }
+
+    /* وردياتي القادمة */
+    var mine = [], keys = Object.keys(state.assignments).sort();
+    for (var u = 0; u < keys.length && mine.length < 3; u++) {
+      if (keys[u] < tk) continue;
+      var t = myShiftOn(keys[u], state.me);
+      if (t) mine.push({ k: keys[u], t: t });
+    }
+    var mineHTML = mine.length ? '<div class="card"><div class="sec-head"><span class="sec-title">وردياتي القادمة</span>' +
+      '<span class="sec-note">' + mine.length + ' وردية</span></div>' +
+      mine.map(function (m) {
+        return '<button type="button" class="pick-row" data-action="open-day" data-key="' + m.k + '">' +
+          '<span class="pill t-' + m.t + '" style="width:26px;flex:0 0 26px">' + SH[m.t].short + '</span>' +
+          '<span class="pick-main"><span class="pick-t">' + fmtLong(m.k) + '</span>' +
+          '<span class="pick-s">' + SH[m.t].label + ' · <span class="num">' + timeLabel(m.t) + '</span></span></span>' +
+          '<span class="pick-chev">›</span></button>';
+      }).join('') + '</div>' : '';
+
+    box.innerHTML =
+      '<div class="dash-hero">' +
+        '<div><div class="dash-hi">' + hi + '</div>' +
+        '<div class="dash-name">' + esc(me ? me.name : '—') + '</div></div>' +
+        '<div class="dash-date"><b>' + dowName(tk) + '</b>' + fmtShort(tk) + '</div>' +
+      '</div>' +
+
+      '<div class="dash-stats">' +
+
+        '<div class="dcard feature ' + (cov.short > 0 ? 't-warn' : 't-ok') + '">' +
+          '<div class="dc-top">' + dashIco('<path d="M4 18V9M10 18V5M16 18v-6M22 18H2"/>') +
+          '<span class="dc-tag">' + dowName(tk) + ' ' + fmtShort(tk) + '</span></div>' +
+          '<div class="dc-feat-row">' +
+            '<div class="dc-num big num">' + pct + '<span class="dc-pct">%</span></div>' +
+            '<div class="dc-feat-meta">' +
+              '<div class="dc-lbl">تغطية اليوم</div>' +
+              '<div class="dc-sub num">' + cov.got + ' من ' + cov.need + ' مطلوبة' + (cov.short > 0 ? ' · ناقص ' + cov.short : '') + '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="dc-bar"><i style="width:' + pct + '%"></i></div></div>' +
+
+        '<div class="dcard">' + dashIco('<circle cx="9" cy="8" r="3.2"/><path d="M3.5 20c0-3 2.5-5 5.5-5s5.5 2 5.5 5"/><circle cx="17" cy="9.5" r="2.4"/><path d="M15.5 14.6c2.6-.4 5 1.4 5 4.4"/>') +
+          '<div class="dc-num num">' + D.STAFF.length + '</div><div class="dc-lbl">إجمالي الممرضات</div>' +
+          '<div class="dc-sub">مسجّلات في القسم</div></div>' +
+
+        '<div class="dcard">' + dashIco('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/>') +
+          '<div class="dc-num num">' + todayTotal + '</div><div class="dc-lbl">إسنادات اليوم</div>' +
+          '<div class="dc-sub dc-bits">' + todayBits.join('') + '</div></div>' +
+
+        '<div class="dcard">' + dashIco('<path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="8.5"/>') +
+          '<div class="dc-num num">' + weekTotal + '</div><div class="dc-lbl">إسنادات الأسبوع</div>' +
+          '<div class="dc-sub">من اليوم حتى ٧ أيام</div></div>' +
+
+        '<div class="dcard">' + dashIco('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/><path d="M12 14v3"/>') +
+          '<div class="dc-num num">' + part + '</div><div class="dc-lbl">أيام ناقصة</div>' +
+          '<div class="dc-sub">من ' + mdays + ' يوماً هذا الشهر</div></div>' +
+      '</div>' +
+
+      '<div class="card"><div class="sec-head"><span class="sec-title">إسنادات الأسبوع</span>' +
+        '<span class="sec-note">اضغط على العمود لليوم</span></div>' +
+        '<div class="dash-chart">' + chart + '</div></div>' +
+
+      '<div class="card"><div class="sec-head"><span class="sec-title">تغطية ' + MONTH_NAMES[mi.m - 1] + ' ' + mi.y + '</span>' +
+        '<span class="sec-note"><span class="num">' + full + '</span> يوم مكتمل</span></div>' +
+        '<div class="dash-month">' + heat + '</div>' +
+        '<div class="dash-legend"><span><i style="background:rgba(80,217,201,.7)"></i>مكتمل</span>' +
+        '<span><i style="background:rgba(240,169,90,.7)"></i>ناقص</span>' +
+        '<span><i style="background:var(--fill-4)"></i>فارغ</span></div></div>' +
+
+      mineHTML;
+
+    if (!box.__ptr) {
+      box.__ptr = 1;
+      box.addEventListener('pointermove', function (e) {
+        var c = e.target && e.target.closest ? e.target.closest('.dcard,.dash-hero,.card') : null;
+        if (!c) return;
+        var r = c.getBoundingClientRect();
+        c.style.setProperty('--mx', ((e.clientX - r.left) / r.width * 100).toFixed(1) + '%');
+        c.style.setProperty('--my', ((e.clientY - r.top) / r.height * 100).toFixed(1) + '%');
+      }, { passive: true });
+    }
+  }
+
+  /* ---------- القسم ---------- */
+  var dept = { q: '', type: 'all', day: null };
+
+  function shortDay(k) {
+    var day = dayOf(k), short = false;
+    for (var i = 0; i < ORDER.length; i++) {
+      var _n = D.REQUIREMENT[ORDER[i]] || 0;
+      if (_n && (day[ORDER[i]] || []).length < _n) short = true;
+    }
+    return short;
+  }
+
+  function renderDept() {
+    var mi = monthInfo(), days = monthDays();
+    var sel = dept.day;
+    if (!sel || sel.slice(0, 7) !== H.key(mi.y, mi.m, 1).slice(0, 7)) {
+      sel = (D.TODAY.y === mi.y && D.TODAY.m === mi.m) ? todayKey() : H.key(mi.y, mi.m, 1);
+      dept.day = sel;
+    }
+    var q = dept.q.trim();
+    var typeFilter = dept.type;
+
+    /* شريط تغطية الشهر */
+    var strip = '';
+    for (var d = 1; d <= days; d++) {
+      var k = H.key(mi.y, mi.m, d);
+      var cls = 'cov-chip' + (shortDay(k) ? ' bad' : '') + (k === sel ? ' sel' : '') + (isToday(k) ? ' today' : '');
+      strip += '<button type="button" class="' + cls + '" data-action="dept-day" data-key="' + k + '">' +
+        '<span class="cd-num num">' + d + '</span>' +
+        '<span class="cd-dow">' + SHORT_DOW[H.parseKey(k).getDay()] + '</span>' +
+        '<span class="cd-cov num">' + assignedCount(k) + '</span></button>';
+    }
+
+    var head = '<div class="card card-tight" style="margin-bottom:10px">' +
+      '<div class="sec-head"><span class="sec-title">القسم — ' + MONTH_NAMES[mi.m - 1] + ' ' + mi.y + '</span>' +
+      '<span class="sec-note"><span class="num">' + D.STAFF.length + '</span> ممرضة</span></div>' +
+      '<div class="search-row">' +
+        '<input class="f-in" id="deptSearch" type="search" inputmode="search" placeholder="ابحثي بالاسم…" value="' + esc(dept.q) + '">' +
+      '</div>' +
+      '<div class="chips">' +
+        ['all'].concat(ORDER).map(function (t) {
+          var on = dept.type === t;
+          var lbl = t === 'all' ? 'كل الورديات' : SH[t].label;
+          return '<button type="button" class="chip' + (on ? ' on' : '') + '" data-action="dept-type" data-type="' + t + '">' + lbl + '</button>';
+        }).join('') +
+      '</div>' +
+      '<div class="day-strip">' + strip + '</div>' +
+    '</div>';
+
+    var selLong = fmtLong(sel);
+    var body = '';
+
+    if (q) {
+      /* نتائج البحث بالاسم */
+      var needle = q.replace(/[\u064B-\u0652]/g, '');
+      var matches = D.STAFF.filter(function (n) {
+        var nm = n.name.replace(/[\u064B-\u0652]/g, '');
+        return nm.indexOf(needle) !== -1;
+      });
+      if (typeFilter !== 'all') {
+        matches = matches.filter(function (n) { return myShiftOn(sel, n.id) === typeFilter; });
+      }
+      var rows = matches.slice(0, 40).map(function (n) {
+        var t = myShiftOn(sel, n.id);
+        var next = [];
+        var keys = Object.keys(state.assignments).sort();
+        for (var i = 0; i < keys.length && next.length < 2; i++) {
+          if (keys[i] <= sel) continue;
+          var nt = myShiftOn(keys[i], n.id);
+          if (nt) next.push(fmtShort(keys[i]) + ' · ' + SH[nt].label);
+        }
+        return '<button type="button" class="pick-row" data-action="open-day" data-key="' + sel + '">' +
+          '<span class="pa" style="width:30px;height:30px;flex:0 0 30px">' + initials(n.name) + '</span>' +
+          '<span class="pick-main"><span class="pick-t">' + esc(n.name) + '</span>' +
+          '<span class="pick-s">' + esc(n.job) + (next.length ? ' · ' + next.join(' · ') : '') + '</span></span>' +
+          (t ? '<span class="pill ' + t + '">' + SH[t].short + '</span>' : '<span class="small muted">لا وردية</span>') +
+          '</button>';
+      }).join('');
+      body = '<div class="card" style="margin-bottom:10px">' +
+        '<div class="sec-head"><span class="sec-title">نتائج البحث</span>' +
+        '<span class="sec-note">' + fmtLong(sel) + ' · <span class="num">' + matches.length + '</span></span></div>' +
+        (rows || '<div class="empty-state"><b>لا توجد نتيجة</b>جرّبي جزءاً من الاسم</div>') +
+        '</div>';
+    } else {
+      /* ورديات اليوم المختار */
+      body = ORDER.map(function (t) {
+        if (typeFilter !== 'all' && typeFilter !== t) return '';
+        var list = (dayOf(sel)[t] || []);
+        var need = D.REQUIREMENT[t] || 0;
+        var okCls = (need && list.length >= need) ? 'ok' : 'short';
+        var people = list.map(function (id) {
+          var n = nurseById(id);
+          return '<span class="person' + (id === state.me ? ' me' : '') + '">' +
+            '<span class="pa">' + initials(n.name) + '</span>' + esc(n.name.split(' ').slice(0, 2).join(' ')) +
+            dupTag(sel, id) + '</span>';
+        }).join('');
+        return '<div class="shift-block ' + t + '" style="margin-bottom:10px">' +
+          '<div class="sb-head">' +
+            '<span class="sb-badge ' + t + '">' + SH[t].short + '</span>' +
+            '<span><span class="sb-name">' + SH[t].label + '</span>' +
+            '<span class="sb-time num" style="display:block">' + timeLabel(t) + (SH[t].overnight ? ' (+1)' : '') + '</span></span>' +
+            '<span class="sb-count ' + okCls + ' num">' + list.length + ' / ' + (need || '—') + '</span>' +
+          '</div>' +
+          '<div class="roster-list">' + (people || '<span class="small muted">لا يوجد تعيين</span>') + '</div>' +
+        '</div>';
+      }).join('');
+      body = '<div class="card">' +
+        '<div class="sec-head"><span class="sec-title">' + selLong + '</span>' +
+        '<span class="sec-note">إجمالي <span class="num">' + assignedCount(sel) + '</span> من <span class="num">' + requiredCount() + '</span>' +
+        (isDraft(sel) ? ' · مسودة' : '') + '</span></div>' + body + '</div>';
+    }
+
+    $('#view-dept').innerHTML = demoNote() + head + body +
+      '<div class="dept-hint">الأحمر في الشريط يعني يوماً أقل من الحد الأدنى للتغطية · اضغطي على اليوم لعرضه</div>';
+
+    var selChip = $('#view-dept .cov-chip.sel');
+    if (selChip && selChip.scrollIntoView) {
+      try { selChip.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) { }
+    }
+
+    var inp = $('#deptSearch');
+    if (inp) {
+      inp.addEventListener('input', function () {
+        dept.q = inp.value;
+        renderDept();
+        var again = $('#deptSearch');
+        if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); }
+      });
+    }
+  }
+  /* ---------- الإدارة ---------- */
+  var SHORT_DOW = ['أحد', 'اثن', 'ثلا', 'أرب', 'خمي', 'جمع', 'سبت'];
+
+  function dayStatus(k) {
+    var day = dayOf(k), ok = true, any = false;
+    for (var i = 0; i < ORDER.length; i++) {
+      var c = day[ORDER[i]].length;
+      if (c) any = true;
+      var _nn = D.REQUIREMENT[ORDER[i]] || 0;
+      if (_nn && c < _nn) ok = false;
+    }
+    return { full: ok && any, any: any };
+  }
+
+
+  /* ---------- إعدادات القسم (تُحرَّر من التطبيق ولا تُثبَّت في الكود) ---------- */
+  function loadDeptSettings() {
+    return db.collection('settings').doc('dept').get().then(function (doc) {
+      if (!doc.exists) return;
+      var st = doc.data() || {};
+      if (st.name) D.setDept(st.name);
+      if (st.shifts) D.setShifts(st.shifts);
+      D.setLimits(st.min, st.max);
+      render();
+    }).catch(function (e) { if (window.console) console.error(e); });
+  }
+
+  /* ---------- سجل التغييرات: قراءة فقط من التطبيق ---------- */
+  function logChange(kind, detail, extra) {
+    var who = nurseById(state.me) || {};
+    var doc = {
+      at: nowTs(),
+      by: state.me,
+      byUid: state.uid,
+      byName: who.name || '',
+      kind: kind,
+      detail: detail || ''
+    };
+    if (extra) { Object.keys(extra).forEach(function (k) { doc[k] = extra[k]; }); }
+    db.collection('changelog').add(doc).catch(function () {});
+  }
+  function openChangeLog() {
+    var box = 'changeLogRows';
+    openSheet(sheetHead('سجل التغييرات', 'قراءة فقط') +
+      '<div style="display:flex;gap:8px;margin-bottom:8px">' +
+        '<select class="gate-in" id="clWho" style="flex:1;min-width:0">' +
+          '<option value="">كل الأشخاص</option>' +
+          ((D.STAFF || []).map(function (n) { return '<option value="' + esc(n.id) + '">' + esc(n.name) + '</option>'; }).join('')) +
+          '<option value="' + esc(D.HEAD.id) + '">' + esc(D.HEAD.name) + '</option>' +
+        '</select>' +
+        '<input class="gate-in" id="clDay" type="date" style="flex:0 0 130px">' +
+      '</div>' +
+      '<div id="' + box + '"><div class="small muted">جارٍ التحميل…</div></div>');
+    var sel = document.getElementById('clWho'), dayEl = document.getElementById('clDay');
+    if (sel) sel.onchange = loadChangeLog;
+    if (dayEl) dayEl.onchange = loadChangeLog;
+    loadChangeLog();
+  }
+  function loadChangeLog() {
+    var box = document.getElementById('changeLogRows');
+    if (!box) return;
+    var who = (document.getElementById('clWho') || {}).value || '';
+    var day = (document.getElementById('clDay') || {}).value || '';
+    db.collection('changelog').orderBy('at', 'desc').limit(200).get().then(function (qs) {
+      var rows = [];
+      qs.forEach(function (d) {
+        var v = d.data() || {};
+        if (who && v.by !== who) return;
+        if (day) {
+          var t = v.at && v.at.toDate ? v.at.toDate() : null;
+          if (!t) return;
+          var k = t.getFullYear() + '-' + ('0' + (t.getMonth() + 1)).slice(-2) + '-' + ('0' + t.getDate()).slice(-2);
+          if (k !== day) return;
+        }
+        var t2 = v.at && v.at.toDate ? v.at.toDate() : null;
+        var when = t2 ? (t2.toLocaleDateString('ar-EG') + ' · ' + ('0' + t2.getHours()).slice(-2) + ':' + ('0' + t2.getMinutes()).slice(-2)) : '';
+        rows.push('<div class="pick-row" style="cursor:default"><span class="pick-main">' +
+          '<span class="pick-t">' + esc(v.detail || v.kind || '') + '</span>' +
+          '<span class="pick-s">' + esc(v.byName || v.by || '') + ' · ' + esc(when) + '</span></span></div>');
+      });
+      box.innerHTML = rows.length ? rows.join('') : '<div class="small muted">لا يوجد شيء في هذا النطاق</div>';
+    }).catch(function (e) {
+      if (window.console) console.error(e);
+      box.innerHTML = '<div class="small muted">تعذّر تحميل السجل</div>';
+    });
+  }
+  function deptSettingsCard() {
+    return '<div class="card card-tight" style="margin-bottom:10px;display:flex;gap:10px;align-items:center">' +
+      '<div style="flex:1;min-width:0"><div class="sec-title">إعدادات القسم</div>' +
+      '<div class="small muted">الاسم وساعات الورديات والحد الأدنى والأقصى</div></div>' +
+      '<button type="button" class="btn btn-ghost" style="min-height:40px;font-size:12.5px;padding:0 12px" data-action="dept-settings">تعديل</button></div>';
+  }
+
+  function accountsCard() {
+    return '<div class="card card-tight" style="margin-bottom:10px;display:flex;gap:10px;align-items:center">' +
+      '<div style="flex:1;min-width:0"><div class="sec-title">إدارة الحسابات</div>' +
+      '<div class="small muted">من له حساب، وإنشاء حساب، وإعادة تعيين كلمة المرور</div></div>' +
+      '<button type="button" class="btn btn-ghost" style="min-height:40px;font-size:12.5px;padding:0 12px" data-action="accounts-open">إدارة</button></div>';
+  }
+
+  /* ---------- إدارة الحسابات ---------- */
+  function openAccounts() {
+    openSheet(sheetHead('إدارة الحسابات', 'الحساب يُنشأ من هنا فقط') +
+      '<input class="gate-in" id="accSearch" placeholder="ابحثي بالاسم أو الكود" style="margin-bottom:10px">' +
+      '<div id="accList"><div class="dist-empty">جارٍ التحميل…</div></div>');
+    var inp = document.getElementById('accSearch');
+    if (inp) inp.addEventListener('input', function () { renderAccounts(inp.value.trim()); });
+    loadCodes().then(function () { renderAccounts(''); });
+  }
+
+  var __codes = null;
+  function loadCodes() {
+    return db.collection('codes').get().then(function (qs) {
+      __codes = {};
+      qs.forEach(function (d) { __codes[d.id] = d.data() || {}; });
+      return __codes;
+    }).catch(function (e) { if (window.console) console.error(e); __codes = {}; return __codes; });
+  }
+
+  function renderAccounts(q) {
+    var box = document.getElementById('accList');
+    if (!box) return;
+    var byStaff = {};
+    Object.keys(__codes || {}).forEach(function (code) {
+      var v = __codes[code] || {};
+      if (v.staffId) byStaff[v.staffId] = code;
+    });
+    var list = (D.STAFF || []).filter(function (n) {
+      if (!q) return true;
+      return (n.name || '').indexOf(q) >= 0 || (n.id || '').indexOf(q) >= 0 || (byStaff[n.id] || '').indexOf(q) >= 0;
+    }).slice(0, 60);
+    box.innerHTML = list.map(function (n) {
+      var code = byStaff[n.id];
+      return '<div class="acc-row">' +
+        '<div class="acc-main"><div class="acc-name">' + esc(n.name) + '</div>' +
+        '<div class="acc-sub">' + (code ? 'الحساب: ' + esc(code) + ' · ' + esc((__codes[code] || {}).email || '') : 'بلا حساب') + '</div></div>' +
+        (code
+          ? '<button type="button" class="btn btn-ghost" style="min-height:34px;font-size:11.5px" data-action="acc-reset" data-email="' + esc((__codes[code] || {}).email || '') + '">إعادة تعيين</button>'
+          : '<button type="button" class="btn btn-primary" style="min-height:34px;font-size:11.5px" data-action="acc-create" data-staff="' + esc(n.id) + '">إنشاء حساب</button>') +
+        '</div>';
+    }).join('') || '<div class="dist-empty">لا نتائج</div>';
+  }
+
+  function createAccount(staffId) {
+    var n = nurseById(staffId);
+    var code = staffId;
+    var email = code + '@rota.local';
+    var pass = 'r' + Math.random().toString(36).slice(2, 8) + Math.floor(Math.random() * 90 + 10);
+    var sec;
+    try {
+      sec = firebase.app('accCreator');
+    } catch (e) {
+      sec = firebase.initializeApp(window.FIREBASE_CONFIG, 'accCreator');
+    }
+    return sec.auth().createUserWithEmailAndPassword(email, pass).then(function () {
+      return sec.auth().signOut();
+    }).then(function () {
+      return db.collection('codes').doc(code).set({ staffId: staffId, email: email }, { merge: true });
+    }).then(function () {
+      logChange('account', 'إنشاء حساب ' + n.name + ' (' + code + ')', {});
+      openSheet(sheetHead('تم إنشاء الحساب', n.name) +
+        '<div class="gate-lbl">الكود</div><div class="acc-out num">' + esc(code) + '</div>' +
+        '<div class="gate-lbl">كلمة المرور المؤقتة</div><div class="acc-out num">' + esc(pass) + '</div>' +
+        '<div class="dist-empty" style="margin:8px 0">تُسلَّم مرة واحدة فقط. اطلبي من الممرضة تغييرها بعد أول دخول.</div>' +
+        '<button type="button" class="btn btn-primary btn-block" data-action="accounts-open">تم</button>');
+    }).catch(function (e) {
+      if (window.console) console.error(e);
+      toast(e && e.code === 'auth/email-already-in-use' ? 'البريد مستخدم بالفعل' : 'تعذّر إنشاء الحساب');
+    });
+  }
+
+  function resetAccount(email) {
+    if (!email) { toast('لا يوجد بريد'); return; }
+    firebase.auth().sendPasswordResetEmail(email).then(function () {
+      toast('أُرسل رابط إعادة التعيين إلى ' + email);
+    }).catch(function (e) {
+      if (window.console) console.error(e);
+      toast('تعذّر إرسال الرابط');
+    });
+  }
+
+  function backupCard() {
+    return '<div class="card card-tight" style="margin-bottom:10px;display:flex;gap:10px;align-items:center">' +
+      '<div style="flex:1;min-width:0"><div class="sec-title">النسخ الاحتياطي</div>' +
+      '<div class="small muted">نسخة من الجدول والتوزيعة والإعدادات</div></div>' +
+      '<button type="button" class="btn btn-ghost" style="min-height:40px;font-size:12.5px;padding:0 12px" data-action="backup-open">إدارة</button></div>';
+  }
+  function changeLogCard() {
+    return '<div class="card card-tight" style="margin-bottom:10px;display:flex;gap:10px;align-items:center">' +
+      '<div style="flex:1;min-width:0"><div class="sec-title">سجل التغييرات</div>' +
+      '<div class="small muted">من غيّر ماذا ومتى — للقراءة فقط</div></div>' +
+      '<button type="button" class="btn btn-ghost" style="min-height:40px;font-size:12.5px;padding:0 12px" data-action="changelog-open">عرض</button></div>';
+  }
+
+  /* ---------- النسخ الاحتياطي والاستعادة ---------- */
+  var BACKUP_MAX = 5;
+  var BACKUP_CHUNK = 550000;
+
+  function openBackupSheet() {
+    db.collection('backups').orderBy('at', 'desc').limit(BACKUP_MAX).get().then(function (qs) {
+      var rows = [];
+      qs.forEach(function (d) {
+        var v = d.data() || {};
+        rows.push('<div class="dist-row" style="grid-template-columns:1fr auto;margin-bottom:8px">' +
+          '<div class="dist-main"><div class="dist-main-t">' + esc(fmtStamp(v.at)) + '</div>' +
+          '<div class="dist-empty">' + (v.counts ? (v.counts.days + ' يوم · ' + v.counts.dists + ' توزيعة') : '') + '</div></div>' +
+          '<button type="button" class="btn btn-ghost" style="min-height:38px;font-size:12px" data-action="backup-restore" data-id="' + d.id + '">استعادة</button></div>');
+      });
+      openSheet(sheetHead('النسخ الاحتياطي', 'آخر ' + BACKUP_MAX + ' نسخ') +
+        '<button type="button" class="btn btn-primary btn-block" style="margin-bottom:12px" data-action="backup-create">إنشاء نسخة الآن</button>' +
+        (rows.length ? rows.join('') : '<div class="dist-empty">لا توجد نسخ بعد.</div>'));
+    }).catch(function (e) { if (window.console) console.error(e); toast('تعذّر تحميل النسخ'); });
+  }
+
+  function stampNow() {
+    var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear() + ' — ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function fmtStamp(ts) {
+    try {
+      var d;
+      if (ts && ts.toDate) d = ts.toDate();
+      else if (ts && typeof ts.seconds === 'number') d = new Date(ts.seconds * 1000);
+      else d = new Date(ts);
+      var p = function (n) { return (n < 10 ? '0' : '') + n; };
+      return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear() + ' — ' + p(d.getHours()) + ':' + p(d.getMinutes());
+    } catch (e) { return '—'; }
+  }
+
+  function createBackup() {
+    toast('جارٍ إنشاء النسخة…');
+    return Promise.all([
+      db.collection('days').get(),
+      db.collection('dists').get(),
+      db.collection('settings').get()
+    ]).then(function (res) {
+      var payload = { days: {}, dists: {}, settings: {}, at: Date.now() };
+      res[0].forEach(function (d) { payload.days[d.id] = d.data(); });
+      res[1].forEach(function (d) { payload.dists[d.id] = d.data(); });
+      res[2].forEach(function (d) { payload.settings[d.id] = d.data(); });
+      var json = JSON.stringify(payload);
+      var parts = [];
+      for (var i = 0; i < json.length; i += BACKUP_CHUNK) parts.push(json.slice(i, i + BACKUP_CHUNK));
+      var ref = db.collection('backups').doc();
+      var meta = {
+        at: nowTs(), by: state.uid, byName: (nurseById(state.me) || {}).name || '',
+        size: json.length, chunks: parts.length,
+        counts: { days: Object.keys(payload.days).length, dists: Object.keys(payload.dists).length, settings: Object.keys(payload.settings).length }
+      };
+      var writes = [ref.set(meta)];
+      parts.forEach(function (txt, i) {
+        writes.push(ref.collection('parts').doc('p' + i).set({ t: txt }));
+      });
+      return Promise.all(writes).then(function () { return ref.id; });
+    }).then(function (id) {
+      logChange('backup', 'نسخة احتياطية جديدة', {});
+      return db.collection('backups').orderBy('at', 'desc').get().then(function (qs) {
+        var ids = [];
+        qs.forEach(function (d) { ids.push(d.id); });
+        var old = ids.slice(BACKUP_MAX);
+        return Promise.all(old.map(function (x) {
+          return db.collection('backups').doc(x).collection('parts').get().then(function (ps) {
+            return Promise.all([].map.call(ps.docs, function (p) { return p.ref.delete(); }));
+          }).then(function () { return db.collection('backups').doc(x).delete(); });
+        })).then(function () { return id; });
+      });
+    }).then(function () {
+      toast('تم إنشاء النسخة');
+      openBackupSheet();
+    }).catch(function (e) { if (window.console) console.error(e); toast('تعذّر إنشاء النسخة'); });
+  }
+
+  function loadBackup(id) {
+    return db.collection('backups').doc(id).get().then(function (d) {
+      if (!d.exists) throw new Error('NO_BACKUP');
+      var meta = d.data() || {};
+      var ps = [];
+      for (var i = 0; i < (meta.chunks || 0); i++) ps.push(d.ref.collection('parts').doc('p' + i).get());
+      return Promise.all(ps).then(function (docs) {
+        var json = docs.map(function (x) { return (x.data() || {}).t || ''; }).join('');
+        return { meta: meta, data: JSON.parse(json) };
+      });
+    });
+  }
+
+  function openRestoreConfirm(id) {
+    loadBackup(id).then(function (b) {
+      var c = b.meta.counts || {};
+      var ops = Object.keys(b.data.days || {}).length + Object.keys(b.data.dists || {}).length + Object.keys(b.data.settings || {}).length;
+      openSheet(sheetHead('تأكيد الاستعادة', fmtStamp(b.meta.at)) +
+        '<div class="dist-empty" style="margin-bottom:10px">ستُستبدل البيانات الحالية بالنسخة: ' +
+        esc(String(c.days || 0)) + ' يوم، ' + esc(String(c.dists || 0)) + ' توزيعة، ' + esc(String(c.settings || 0)) + ' إعداد. ' +
+        'العملية تُنفَّذ دفعة واحدة، فلا تُطبَّق نصفها. الأيام السابقة لا تُستعاد لأن القواعد تحميها من التعديل.</div>' +
+        (ops > 450 ? '<div class="dist-empty" style="color:#b91c1c">النسخة أكبر من حد العملية الواحدة — لن تُطبَّق.</div>'
+          : '<button type="button" class="btn btn-primary btn-block" data-action="backup-restore-go" data-id="' + esc(id) + '">نعم، استعيدي هذه النسخة</button>') +
+        '<button type="button" class="btn btn-ghost btn-block" style="margin-top:8px" data-action="close-sheet">إلغاء</button>');
+    }).catch(function (e) { if (window.console) console.error(e); toast('تعذّر قراءة النسخة'); });
+  }
+
+  function runRestore(id) {
+    loadBackup(id).then(function (b) {
+      var batch = db.batch();
+      var n = 0;
+      var skippedDays = 0;
+      Object.keys(b.data.days || {}).forEach(function (k) {
+        if (k < todayKey()) { skippedDays++; return; }
+        batch.set(db.collection('days').doc(k), b.data.days[k] || {}); n++;
+      });
+      var skipped = 0;
+      Object.keys(b.data.dists || {}).forEach(function (k) {
+        if (k < todayKey()) { skipped++; return; }
+        batch.set(db.collection('dists').doc(k), b.data.dists[k] || {}); n++;
+      });
+      Object.keys(b.data.settings || {}).forEach(function (k) { batch.set(db.collection('settings').doc(k), b.data.settings[k] || {}); n++; });
+      if (n > 450) { toast('النسخة أكبر من حد العملية الواحدة'); return; }
+      return batch.commit().then(function () {
+        logChange('backup', 'استعادة نسخة', {});
+        closeSheet();
+        toast('تمت الاستعادة' + ((skipped + skippedDays) ? ' — تُرك ' + (skipped + skippedDays) + ' يوماً سابقاً كما هو' : ''));
+        render();
+      });
+    }).catch(function (e) { if (window.console) console.error(e); toast('تعذّرت الاستعادة'); });
+  }
+
+  function openDeptSettings() {
+    var sh = D.SHIFTS;
+    var f = function (id, label, val, type) {
+      return '<label class="gate-lbl">' + label + '</label>' +
+        '<input class="gate-in" id="' + id + '" type="' + (type || 'text') + '" value="' + esc(String(val)) + '">';
+    };
+    openSheet(sheetHead('إعدادات القسم', 'تُطبَّق على كل الشاشات') +
+      f('setName', 'اسم القسم', D.DEPT) +
+      f('setDayStart', 'بداية النهاري', sh.day.start, 'time') +
+      f('setDayEnd', 'نهاية النهاري', sh.day.end, 'time') +
+      f('setNightStart', 'بداية الليلي', sh.night.start, 'time') +
+      f('setNightEnd', 'نهاية الليلي', sh.night.end, 'time') +
+      f('setMinDay', 'أقل عدد نهاري', D.REQUIREMENT.day, 'number') +
+      f('setMinNight', 'أقل عدد ليلي', D.REQUIREMENT.night, 'number') +
+      f('setMaxDay', 'أكثر عدد نهاري', D.MAXPER.day, 'number') +
+      f('setMaxNight', 'أكثر عدد ليلي', D.MAXPER.night, 'number') +
+      '<button type="button" class="btn btn-primary btn-block" style="margin-top:12px" data-action="dept-save">حفظ الإعدادات</button>');
+  }
+  function saveDeptSettings() {
+    var g = function (id) { var el = document.getElementById(id); return el ? el.value.trim() : ''; };
+    var payload = {
+      name: g('setName'),
+      shifts: {
+        day: { start: g('setDayStart'), end: g('setDayEnd') },
+        night: { start: g('setNightStart'), end: g('setNightEnd') }
+      },
+      min: { day: +g('setMinDay') || 0, night: +g('setMinNight') || 0 },
+      max: { day: +g('setMaxDay') || 0, night: +g('setMaxNight') || 0 },
+      updatedAt: nowTs(),
+      updatedBy: state.me
+    };
+    db.collection('settings').doc('dept').set(payload, { merge: true }).then(function () {
+      db.collection('changelog').add({
+        at: nowTs(), by: state.me, byUid: state.uid, byName: (nurseById(state.me) || {}).name || '',
+        kind: 'settings', detail: 'تعديل إعدادات القسم'
+      }).catch(function () {});
+      if (payload.name) D.setDept(payload.name);
+      D.setShifts(payload.shifts);
+      D.setLimits(payload.min, payload.max);
+      closeSheet();
+      toast('تم حفظ الإعدادات');
+      render();
+    }).catch(function (e) { if (window.console) console.error(e); toast('تعذّر الحفظ'); });
+  }
+  function renderAdmin() {
+    if (state.role !== 'head') { $('#view-admin').innerHTML = ''; return; }
+    var mi = monthInfo(), days = monthDays();
+    if (!state.adminDay || state.adminDay.slice(0, 7) !== H.key(mi.y, mi.m, 1).slice(0, 7)) {
+      state.adminDay = H.key(mi.y, mi.m, Math.min(D.TODAY.d, days));
+    }
+    var sel = state.adminDay;
+
+    var strip = '';
+    for (var d = 1; d <= days; d++) {
+      var k = H.key(mi.y, mi.m, d);
+      var st = dayStatus(k);
+      var cls = 'chip-day';
+      if (st.full) cls += ' full'; else if (st.any) cls += ' part';
+      if (isDraft(k)) cls += ' draft';
+      if (k === sel) cls += ' sel';
+      if (isToday(k)) cls += ' today';
+      strip += '<button type="button" class="' + cls + '" data-action="pick-day" data-key="' + k + '">' +
+        '<span class="d-num num">' + d + '</span>' +
+        '<span class="d-dow">' + SHORT_DOW[H.parseKey(k).getDay()] + '</span>' +
+        '<span class="d-bar"></span></button>';
+    }
+
+    var day = dayOf(sel);
+    var blocks = ORDER.map(function (t) {
+      var list = day[t];
+      var need = D.REQUIREMENT[t];
+      var okCls = list.length >= need ? 'ok' : 'short';
+      var aq = (state.adminQ || '').trim().toLowerCase();
+      var pool = D.STAFF.filter(function (n) {
+        return !aq || n.name.indexOf(aq) !== -1 || String(n.code || '').toLowerCase().indexOf(aq) !== -1;
+      });
+      pool = pool.slice().sort(function (a, b) {
+        var ao = list.indexOf(a.id) !== -1 ? 0 : 1, bo = list.indexOf(b.id) !== -1 ? 0 : 1;
+        return ao - bo || (a.order || 0) - (b.order || 0);
+      });
+      var togs = pool.map(function (n) {
+        var on = list.indexOf(n.id) !== -1;
+        var otherShift = null;
+        for (var i = 0; i < ORDER.length; i++) {
+          if (ORDER[i] !== t && day[ORDER[i]].indexOf(n.id) !== -1) otherShift = ORDER[i];
+        }
+        var blocked = false;
+        var cls = 'ntog' + (on ? ' on t-' + t : '') + (otherShift ? ' dup' : '');
+        var hint = '';
+        return '<button type="button" class="' + cls + '" data-action="toggle-nurse" data-key="' + sel +
+          '" data-type="' + t + '" data-nurse="' + n.id + '"' + (blocked ? ' disabled' : '') +
+          ' aria-pressed="' + on + '">' + esc(n.name.split(' ').slice(0, 2).join(' ')) + hint +
+          (otherShift ? ' ×2' : '') + '</button>';
+      }).join('');
+
+      return '<div class="shift-block ' + t + '">' +
+        '<div class="sb-head">' +
+          '<span class="sb-badge ' + t + '">' + SH[t].short + '</span>' +
+          '<span><span class="sb-name">' + SH[t].label + '</span>' +
+          '<span class="sb-time num" style="display:block">' + timeLabel(t) + (SH[t].overnight ? ' (+1)' : '') + '</span></span>' +
+          '<span class="sb-count ' + okCls + ' num">' + list.length + ' / ' + need + '</span>' +
+        '</div>' +
+        '<div class="nurse-grid">' + togs + '</div>' +
+      '</div>';
+    }).join('');
+
+    var dirty = isDraft(sel);
+    var drafts = state.drafts.length;
+
+    $('#view-admin').innerHTML =
+      deptSettingsCard() + accountsCard() + backupCard() + changeLogCard() +
+      '<div class="card card-tight" style="margin-bottom:10px">' +
+        '<div class="sec-head"><span class="sec-title">إعداد التوزيع</span>' +
+        '<span class="sec-note">اضغط على الاسم لإضافته أو إزالته</span></div>' +
+        '<div class="day-strip" id="dayStrip">' + strip + '</div>' +
+      '</div>' +
+      '<div class="card" style="margin-bottom:10px">' +
+        '<div class="sec-head"><span class="sec-title">' + fmtLong(sel) + '</span>' +
+        '<span class="sec-note">' + (isDraft(sel) ? 'مسودة غير منشورة' : 'منشور') + '</span></div>' +
+        '<div class="search-row"><input class="f-in" id="adminSearch" type="search" placeholder="ابحثي بالاسم أو الكود لإضافتها…" value="' + esc(state.adminQ || '') + '">' +
+        '<div class="small muted" style="margin:6px 2px 0">اضغطي على الاسم لإضافته أو إزالته · <b class="num">' + D.STAFF.length + '</b> ممرضة</div></div>' +
+        blocks +
+      '</div>' +
+      '<div class="publish-bar">' +
+        '<span class="publish-note">' +
+          (dirty ? 'التغييرات على هذا اليوم لم تُنشر بعد' : (drafts ? drafts + ' يوم بانتظار النشر' : 'كل الأيام منشورة')) +
+        '</span>' +
+        (drafts > 1 ? '<button type="button" class="btn btn-ghost" data-action="publish-all">نشر الكل</button>' : '') +
+        '<button type="button" class="btn btn-primary" data-action="publish-day"' + (dirty ? '' : ' disabled') + '>نشر</button>' +
+      '</div>';
+
+    var ai = $('#adminSearch');
+    if (ai) {
+      ai.addEventListener('input', function () {
+        state.adminQ = ai.value;
+        renderAdmin();
+        var again = $('#adminSearch');
+        if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); }
+      });
+    }
+
+    var chip = $('#dayStrip [data-key="' + sel + '"]');
+    if (chip && chip.scrollIntoView) {
+      try { chip.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) { }
+    }
+  }
+
+  /* ---------- التبديلات ---------- */
+  function slotLabel(s) {
+    return '<span class="slot"><span class="pill ' + s.type + '">' + SH[s.type].short + '</span>' +
+      '<span><span class="sl-date">' + fmtShort(s.dateKey) + '</span>' +
+      '<span class="sl-time" style="display:block">' + SH[s.type].label + ' · <span class="num">' + timeLabel(s.type) + '</span></span></span></span>';
+  }
+
+  function renderSwap() {
+    var me = state.me;
+    var list = state.swaps.slice().sort(function (a, b) {
+      var rank = function (s) {
+        if (s.status !== 'pending') return 2;
+        return s.targetId === me ? 0 : (s.requesterId === me ? 1 : 2);
+      };
+      var r = rank(a) - rank(b);
+      if (r) return r;
+      return (b.createdAt || '').localeCompare(a.createdAt || '');
+    });
+
+    var cards = list.map(function (s) {
+      var req = nurseById(s.requesterId), tgt = nurseById(s.targetId);
+      var label = { pending: 'بانتظار الموافقة', accepted: 'تم التبديل', declined: 'مرفوض', cancelled: 'ملغى' }[s.status] || s.status;
+      var actions = '';
+      if (s.status === 'pending') {
+        if (s.targetId === me) {
+          actions = '<div class="req-actions">' +
+            '<button type="button" class="btn btn-ghost" data-action="req-decline" data-id="' + s.id + '">رفض</button>' +
+            '<button type="button" class="btn btn-primary" data-action="req-accept" data-id="' + s.id + '">قبول التبديل</button>' +
+            '</div>';
+        } else if (s.requesterId === me) {
+          actions = '<div class="req-actions">' +
+            '<button type="button" class="btn btn-ghost btn-block" data-action="req-cancel" data-id="' + s.id + '">إلغاء الطلب</button>' +
+            '</div>';
+        }
+      } else if (s.status === 'accepted' && !s.applied &&
+                 (s.requesterId === me || s.targetId === me || state.role === 'head')) {
+        actions = '<div class="req-actions">' +
+          '<button type="button" class="btn btn-ghost btn-block" data-action="req-apply" data-id="' + s.id + '">تطبيق التبديل على الجدول</button>' +
+          '</div>';
+      }
+      return '<div class="req">' +
+        '<div class="req-top">' +
+          '<span class="req-who">' + esc(req.name.split(' ').slice(0, 2).join(' ')) + ' ← ' +
+            esc(tgt.name.split(' ').slice(0, 2).join(' ')) + '</span>' +
+          '<span class="badge ' + s.status + '">' + label + '</span>' +
+        '</div>' +
+        '<div class="swap-pair">' +
+          '<div class="swap-side"><div class="ss-name">وردية ' + esc(req.name.split(' ')[0]) + '</div>' + slotLabel(s.from) + '</div>' +
+          '<div class="swap-arrow" aria-hidden="true">⇄</div>' +
+          '<div class="swap-side"><div class="ss-name">وردية ' + esc(tgt.name.split(' ')[0]) + '</div>' + slotLabel(s.to) + '</div>' +
+        '</div>' +
+        (s.note ? '<div class="req-note">' + esc(s.note) + '</div>' : '') +
+        actions +
+      '</div>';
+    }).join('');
+
+    $('#view-swap').innerHTML =
+      '<div class="card card-tight" style="margin-bottom:10px">' +
+        '<div class="sec-head"><span class="sec-title">طلبات التبديل</span>' +
+        '<span class="sec-note">' + pendingFor(me).length + ' بانتظارك</span></div>' +
+        '<p class="small muted" style="margin:0 2px 10px">الطلب يذهب لزميلة واحدة، ولا يُنفَّذ التبديل إلا بعد موافقتها. ' +
+          'التبديل يُرفض تلقائياً إذا كان سيضع أي منكما في ورديتين في اليوم نفسه أو بعد نوبة ليلية.</p>' +
+        '<button type="button" class="btn btn-primary btn-block" data-action="start-swap">+ طلب تبديل جديد</button>' +
+      '</div>' +
+      (cards || '<div class="empty-state"><b>لا توجد طلبات بعد</b>ابدأ بطلب تبديل وردية مع إحدى الزميلات</div>');
+  }
+
+  /* ---------- الألواح المنبثقة ---------- */
+  function openSheet(html) {
+    $('#sheet').innerHTML = '<div class="sheet-grip"></div>' + html;
+    $('#sheetRoot').hidden = false;
+    $('#sheet').scrollTop = 0;
+  }
+  function closeSheet() {
+    $('#sheetRoot').hidden = true;
+    $('#sheet').innerHTML = '';
+    state.wiz = null;
+  }
+  function sheetHead(title, sub) {
+    return '<div class="sheet-head"><div class="sheet-title">' + title +
+      (sub ? '<div class="sheet-sub">' + sub + '</div>' : '') + '</div>' +
+      '<button type="button" class="x-btn" data-action="close-sheet" aria-label="إغلاق">✕</button></div>';
+  }
+
+  function acctRow(label, valueHTML, action, btnTxt) {
+    return '<div class="id-item" style="cursor:default">' +
+      '<span class="id-tx"><span class="id-r">' + esc(label) + '</span>' +
+      '<span class="id-n">' + valueHTML + '</span></span>' +
+      (action ? '<button type="button" class="btn btn-ghost" style="min-height:34px;padding:0 12px;font-size:12px" data-action="' + action + '">' + esc(btnTxt) + '</button>' : '') +
+      '</div>';
+  }
+
+  function openAccount() {
+    var me = nurseById(state.me);
+    var isHead = state.role === 'head';
+    var isSup = state.role === 'supervisor';
+    var roleTxt = isHead ? 'رئيسة التمريض — تنشر التوزيع'
+      : (isSup ? 'مشرفة — تطّلع على التوزيع' : (me.job || 'تمريض'));
+    var myCode = me.code || (state.email || '').split('@')[0];
+    var w = myMonthWish();
+    openSheet(sheetHead('حسابي', 'مسجّلة الدخول الآن') +
+      '<div class="acct-hero">' +
+        avatarHTML(state.me, 'acct-av') +
+        '<div class="acct-hero-tx">' +
+          '<div class="acct-name">' + esc(me.name) + '</div>' +
+          '<div class="acct-role">' + esc(roleTxt) + '</div>' +
+          '<div class="acct-code">كود الدخول <b class="num">' + esc(myCode) + '</b></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="acct-photo-btns">' +
+        '<label class="btn btn-ghost" style="flex:1;text-align:center;cursor:pointer;margin:0">' +
+          (me.photo ? 'تغيير الصورة' : 'إضافة صورة') +
+          '<input type="file" id="photoInput" accept="image/*" hidden>' +
+        '</label>' +
+        (me.photo ? '<button type="button" class="btn btn-ghost" style="flex:1" data-action="remove-photo">إزالة الصورة</button>' : '') +
+      '</div>' +
+      '<div class="acct-rows">' +
+        acctRow('الاسم الظاهر', esc(me.name), 'edit-own-name', 'تعديل') +
+        acctRow('كلمة المرور', '••••••••', 'change-pass', 'تغيير') +
+        acctRow('تفضيل الوردية هذا الشهر', esc(myWishText()), 'go-wish', w ? 'تعديل' : 'تحديد') +
+        acctRow('تقويم هاتفي', 'نزّلي وردياتك مع تنبيه قبلها', 'ics-open', 'خيارات') +
+        (PUSH.appId ? acctRow('إشعارات الهاتف', pushStatusText(), 'push-open', 'خيارات') : '') +
+        acctRow('الجزاءات', (penIsReviewer() ? 'سجل القسم' : 'جزاءاتي') + ' · <b class="num">' + penCountFor(state.me) + '</b>', 'open-pen', 'عرض') +
+      '</div>' +
+      (isHead ? '<div class="id-item" style="cursor:default;margin-top:12px">' +
+        '<span class="id-av" style="font-size:15px">🏥</span>' +
+        '<span class="id-tx"><span class="id-n">اسم القسم</span>' +
+        '<span class="id-r">' + esc(D.DEPT) + '</span></span>' +
+        '<button type="button" class="btn btn-ghost" style="min-height:36px;padding:0 12px;font-size:12px" data-action="edit-dept">تعديل</button>' +
+      '</div>' : '') +
+      '<div class="id-item" style="cursor:default;margin-top:12px">' +
+        '<span class="id-av" style="font-size:15px">🔔</span>' +
+        '<span class="id-tx"><span class="id-n">تنبيهات الوردية</span>' +
+        '<span class="id-r" id="notifyState">' + esc(notifyStateLabel()) + '</span></span>' +
+        '<button type="button" class="btn btn-ghost" style="min-height:36px;padding:0 12px;font-size:12px" data-action="enable-notify">تفعيل</button>' +
+      '</div>' +
+      '<button type="button" class="btn btn-danger btn-block" style="margin-top:12px" data-action="sign-out">خروج من الحساب</button>');
+    var pi = $('#photoInput');
+    if (pi) pi.addEventListener('change', onPhotoPicked);
+  }
+
+  /* ---------- صورة الحساب ---------- */
+  function onPhotoPicked(ev) {
+    var f = ev.target.files && ev.target.files[0];
+    if (!f) return;
+    if (!/^image\//.test(f.type || '')) { toast('اختاري ملف صورة'); return; }
+    var reader = new FileReader();
+    reader.onload = function () {
+      var img = new Image();
+      img.onload = function () {
+        var max = 256, w = img.width || 1, h = img.height || 1;
+        var s = Math.min(1, max / Math.max(w, h));
+        w = Math.max(1, Math.round(w * s)); h = Math.max(1, Math.round(h * s));
+        var c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        var ctx = c.getContext('2d');
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        var data = c.toDataURL('image/jpeg', 0.72);
+        savePhoto(data);
+      };
+      img.onerror = function () { toast('تعذّر قراءة الصورة'); };
+      img.src = reader.result;
+    };
+    reader.onerror = function () { toast('تعذّر قراءة الملف'); };
+    reader.readAsDataURL(f);
+  }
+
+  function savePhoto(data) {
+    if (!data || data.length > 190000) { toast('الصورة كبيرة — جرّبي صورة أخرى'); return; }
+    db.collection(STAFF).doc(state.me).update({ photo: data }).then(function () {
+      toast('تم حفظ الصورة');
+      closeSheet(); openAccount();
+    }).catch(function (e) {
+      if (window.console) console.error(e);
+      toast('تعذّر حفظ الصورة — حاولي مرة أخرى');
+    });
+  }
+
+  function removePhoto() {
+    db.collection(STAFF).doc(state.me).update({ photo: '' }).then(function () {
+      toast('تم إزالة الصورة');
+      closeSheet(); openAccount();
+    }).catch(function (e) {
+      if (window.console) console.error(e);
+      toast('تعذّر إزالة الصورة');
+    });
+  }
+
+  /* ---------- مشرفة اليوم ---------- */
+  function supOf(k) { var a = state.assignments[k]; return (a && a.supervisor) ? a.supervisor : ''; }
+  function isSupCode(id) { var S = D.SUPERVISORS || []; for (var i = 0; i < S.length; i++) if (S[i].id === id) return true; return false; }
+  function supName2(code) { return code ? nurseById(code).name : ''; }
+  function supBlockHTML(k) {
+    var code = supOf(k);
+    var can = state.role === 'head' || state.role === 'supervisor';
+    var body = code
+      ? '<span class="person"><span class="pa">' + initials(supName2(code)) + '</span>' + esc(supName2(code)) + '</span>'
+      : '<span class="small muted">لم تُحدَّد مشرفة لهذا اليوم</span>';
+    return '<div class="sup-sec">' +
+      '<div class="roster-head"><span class="sb-badge" style="width:24px;height:24px;flex:0 0 24px;font-size:11px;background:#0f766e">م</span>' +
+      '<span class="small"><b>مشرفة اليوم</b></span>' +
+      (can ? '<button type="button" class="btn btn-ghost" style="min-height:28px;padding:0 10px;font-size:11.5px;margin-inline-start:auto" data-action="sup-open" data-key="' + k + '">تغيير</button>' : '') +
+      '</div><div class="roster-list">' + body + '</div></div>';
+  }
+  function openSupSheet(k) {
+    var opts = [{ id: '', name: 'بدون مشرفة' }].concat((D.SUPERVISORS || []).map(function (s) { return { id: s.id, name: s.name }; }));
+    opts.push({ id: D.HEAD.id, name: D.HEAD.name + ' — رئيسة التمريض' });
+    var cur = supOf(k);
+    openSheet(sheetHead('مشرفة اليوم', fmtLong(k)) +
+      opts.map(function (o) {
+        var on = (cur === o.id) || (!cur && !o.id);
+        return '<button type="button" class="pick-row' + (on ? ' on' : '') + '" data-action="sup-set" data-key="' + k + '" data-code="' + esc(o.id) + '">' + esc(o.name) + '</button>';
+      }).join(''));
+  }
+  function setSup(k, code) {
+    var ref = db.collection('days').doc(k);
+    ref.set({ supervisor: code || '', supUpdatedAt: nowTs(), supUpdatedBy: state.uid }, { merge: true }).then(function () {
+      if (!state.assignments[k]) state.assignments[k] = H.emptyDay();
+      state.assignments[k].supervisor = code || '';
+      closeSheet();
+      toast(code ? 'تم تعيين مشرفة اليوم' : 'تم إلغاء مشرفة اليوم');
+      render();
+    }).catch(function (e) { if (window.console) console.error(e); toast('تعذّر الحفظ'); });
+  }
+
+  function openDay(k) {
+    var me = state.me, myType = myShiftOn(k, me);
+    var secs = ORDER.map(function (t) {
+      var list = dayOf(k)[t];
+      var people = list.map(function (id) {
+        var n = nurseById(id);
+        return '<span class="person' + (id === me ? ' me' : '') + '">' +
+          '<span class="pa">' + initials(n.name) + '</span>' + esc(n.name.split(' ').slice(0, 2).join(' ')) + '</span>';
+      }).join('');
+      return '<div class="roster-sec">' +
+        '<div class="roster-head">' +
+          '<span class="sb-badge ' + t + '" style="width:24px;height:24px;flex:0 0 24px;font-size:11px">' + SH[t].short + '</span>' +
+          '<span class="small"><b>' + SH[t].label + '</b> · <span class="num">' + timeLabel(t) + '</span>' +
+          (SH[t].overnight ? ' (اليوم التالي)' : '') + '</span>' +
+          '<span class="sec-note" style="margin-inline-start:auto">' + list.length + ' / ' + D.REQUIREMENT[t] + '</span>' +
+        '</div>' +
+        '<div class="roster-list">' + (people || '<span class="small muted">لا يوجد تعيين</span>') + '</div>' +
+      '</div>';
+    }).join('');
+
+    var actions = '';
+    if (isLocked(k)) {
+      var headUnlock = state.role === 'head'
+        ? '<button type="button" class="btn btn-ghost btn-block" style="margin-top:8px" data-action="unlock-day" data-key="' + k + '">فتح هذا اليوم للتعديل (مسجَّل)</button>'
+        : '';
+      openSheet(sheetHead(fmtLong(k), 'إجمالي <span class="num">' + assignedCount(k) + '</span> من <span class="num">' + requiredCount() + '</span> ممرضة') +
+        lockBanner(k) + secs + headUnlock);
+      return;
+    }
+    if (myType) {
+      actions = '<button type="button" class="btn btn-primary btn-block" style="margin-top:4px" ' +
+        'data-action="swap-this" data-key="' + k + '" data-type="' + myType + '">طلب تبديل ورديتي في هذا اليوم</button>';
+    }
+    var adminLink = state.role === 'head'
+      ? '<button type="button" class="btn btn-ghost btn-block" style="margin-top:8px" ' +
+        'data-action="edit-day" data-key="' + k + '">تعديل توزيع هذا اليوم</button>' +
+        (k < todayKey() ? '<button type="button" class="btn btn-ghost btn-block" style="margin-top:8px" data-action="relock-day" data-key="' + k + '">إعادة قفل هذا اليوم</button>' : '')
+      : '';
+
+    openSheet(sheetHead(fmtLong(k), 'إجمالي <span class="num">' + assignedCount(k) + '</span> من <span class="num">' + requiredCount() + '</span> ممرضة' +
+      (isDraft(k) ? ' · مسودة' : '')) + secs + actions + adminLink);
+  }
+
+  /* ---------- معالج طلب التبديل ---------- */
+  function compatibleSlots(targetId, mine) {
+    var A = state.assignments, out = [];
+    Object.keys(A).sort().forEach(function (k) {
+      if (k < todayKey()) return;
+      ORDER.forEach(function (t) {
+        if (A[k][t].indexOf(targetId) === -1) return;
+        var theirs = { nurseId: targetId, dateKey: k, type: t };
+        if (!H.canTake(A, targetId, mine.dateKey, mine.type, theirs)) return;
+        if (!H.canTake(A, mine.nurseId, k, t, mine)) return;
+        out.push(theirs);
+      });
+    });
+    return out;
+  }
+
+  function startWizard(mine) {
+    state.wiz = { step: mine ? 2 : 1, mine: mine || null, target: null, theirs: null, note: '' };
+    renderWizard();
+  }
+
+  function renderWizard() {
+    var w = state.wiz, me = state.me;
+    if (!w) return;
+    var bars = '<div class="wsteps">' + [1, 2, 3].map(function (i) {
+      return '<span class="wstep' + (i <= w.step ? ' on' : '') + '"></span>';
+    }).join('') + '</div>';
+
+    var body = '', nav = '';
+
+    if (w.step === 1) {
+      var mineList = [];
+      Object.keys(state.assignments).sort().forEach(function (k) {
+        if (k < todayKey()) return;
+        var t = myShiftOn(k, me);
+        if (t) mineList.push({ nurseId: me, dateKey: k, type: t });
+      });
+      mineList = mineList.slice(0, 14);
+      body = '<div class="sec-head"><span class="sec-title">اختر ورديتك</span><span class="sec-note">' + mineList.length + ' وردية قادمة</span></div>' +
+        (mineList.map(function (s) {
+          return '<button type="button" class="pick-row" data-action="wiz-mine" data-key="' + s.dateKey + '" data-type="' + s.type + '">' +
+            '<span class="pill t-' + s.type + '" style="width:26px;flex:0 0 26px">' + SH[s.type].short + '</span>' +
+            '<span class="pick-main"><span class="pick-t">' + fmtLong(s.dateKey) + '</span>' +
+            '<span class="pick-s">' + SH[s.type].label + ' · <span class="num">' + timeLabel(s.type) + '</span></span></span>' +
+            '<span class="pick-chev">›</span></button>';
+        }).join('') || '<div class="empty-state"><b>لا توجد ورديات قادمة</b></div>');
+    }
+
+    if (w.step === 2) {
+      if (!w.target) {
+        var others = D.STAFF.filter(function (n) { return n.id !== me; });
+        body = '<div class="sec-head"><span class="sec-title">اختر الزميلة</span><span class="sec-note">' + others.length + ' ممرضة</span></div>' +
+          others.map(function (n) {
+            var cnt = compatibleSlots(n.id, w.mine).length;
+            return '<button type="button" class="pick-row" data-action="wiz-target" data-id="' + n.id + '">' +
+              '<span class="id-av" style="width:32px;height:32px;flex:0 0 32px;font-size:12px">' + initials(n.name) + '</span>' +
+              '<span class="pick-main"><span class="pick-t">' + esc(n.name) + '</span>' +
+              '<span class="pick-s">' + (cnt ? cnt + ' وردية قابلة للتبديل' : 'لا توجد وردية مناسبة') + '</span></span>' +
+              '<span class="pick-chev">' + (cnt ? '›' : '') + '</span></button>';
+          }).join('');
+        nav = '<div class="wiz-nav"><button type="button" class="btn btn-ghost" data-action="wiz-back">السابق</button></div>';
+      } else {
+        var tgt = nurseById(w.target);
+        var opts = compatibleSlots(w.target, w.mine);
+        body = '<div class="sec-head"><span class="sec-title">وردية ' + esc(tgt.name.split(' ')[0]) + '</span>' +
+          '<span class="sec-note">' + opts.length + ' متاحة</span></div>' +
+          (opts.map(function (s) {
+            return '<button type="button" class="pick-row" data-action="wiz-theirs" data-key="' + s.dateKey + '" data-type="' + s.type + '">' +
+              '<span class="pill t-' + s.type + '" style="width:26px;flex:0 0 26px">' + SH[s.type].short + '</span>' +
+              '<span class="pick-main"><span class="pick-t">' + fmtLong(s.dateKey) + '</span>' +
+              '<span class="pick-s">' + SH[s.type].label + ' · <span class="num">' + timeLabel(s.type) + '</span></span></span>' +
+              '<span class="pick-chev">›</span></button>';
+          }).join('') || '<div class="empty-state"><b>لا توجد وردية مناسبة</b>جرّب زميلة أخرى أو وردية مختلفة</div>');
+        nav = '<div class="wiz-nav"><button type="button" class="btn btn-ghost" data-action="wiz-back-nurse">زميلة أخرى</button></div>';
+      }
+    }
+
+    if (w.step === 3) {
+      var t2 = nurseById(w.target);
+      body = '<div class="sec-head"><span class="sec-title">تأكيد الطلب</span></div>' +
+        '<div class="summary">' +
+          '<div class="row"><span>ورديتك</span><b>' + fmtShort(w.mine.dateKey) + ' · ' + SH[w.mine.type].label + '</b></div>' +
+          '<div class="row"><span>وردية ' + esc(t2.name.split(' ')[0]) + '</span><b>' + fmtShort(w.theirs.dateKey) + ' · ' + SH[w.theirs.type].label + '</b></div>' +
+        '</div>' +
+        '<label class="small muted" for="wizNote" style="display:block;margin-bottom:6px">سبب التبديل (اختياري)</label>' +
+        '<textarea class="note" id="wizNote" placeholder="مثال: ظرف عائلي، موعد طبي…">' + esc(w.note) + '</textarea>' +
+        '<div class="wiz-nav">' +
+          '<button type="button" class="btn btn-ghost" data-action="wiz-back">السابق</button>' +
+          '<button type="button" class="btn btn-primary" data-action="wiz-send">إرسال الطلب</button>' +
+        '</div>';
+    }
+
+    openSheet(sheetHead('طلب تبديل وردية', 'الخطوة <span class="num">' + w.step + '</span> من <span class="num">3</span>') + bars + body + nav);
+  }
+  /* ---------- الزملاء (رئيسة التمريض) ---------- */
+  function shiftCountsFor(nurseId, keys) {
+    var c = { day: 0, night: 0, total: 0, hours: 0 };
+    for (var i = 0; i < keys.length; i++) {
+      var day = state.assignments[keys[i]];
+      if (!day) continue;
+      for (var j = 0; j < ORDER.length; j++) {
+        var t = ORDER[j];
+        if ((day[t] || []).indexOf(nurseId) !== -1) { c[t]++; c.total++; c.hours += SH[t].hours; }
+      }
+    }
+    return c;
+  }
+
+  function renderStaff() {
+    if (state.role !== 'head' && state.role !== 'supervisor') { $('#view-staff').innerHTML = ''; return; }
+    var canEdit = state.role === 'head';
+    var mi = monthInfo(), keys = monthKeys();
+    var q = (state.staffQ || '').trim();
+
+    var totals = { day: 0, night: 0, total: 0 };
+    var rowsData = D.STAFF.map(function (n) {
+      var c = shiftCountsFor(n.id, keys);
+      totals.day += c.day; totals.night += c.night; totals.total += c.total;
+      return { n: n, c: c };
+    });
+    var shortDays = 0;
+    for (var d = 0; d < keys.length; d++) if (shortDay(keys[d])) shortDays++;
+
+    var list = rowsData.filter(function (r) {
+      if (!q) return true;
+      return r.n.name.indexOf(q) !== -1 || String(r.n.code || '').indexOf(q.toLowerCase()) !== -1;
+    });
+
+    var avg = D.STAFF.length ? (totals.total / D.STAFF.length).toFixed(1) : '0';
+
+    var head = '<div class="card card-tight" style="margin-bottom:10px">' +
+      '<div class="sec-head"><span class="sec-title">الزملاء — ' + MONTH_NAMES[mi.m - 1] + ' ' + mi.y + '</span>' +
+      '<span class="sec-note"><span class="num">' + D.STAFF.length + '</span> ممرضة</span></div>' +
+      '<div class="stats">' +
+        '<div class="stat"><div class="stat-num num">' + totals.total + '</div><div class="stat-lbl">وردية موزّعة</div></div>' +
+        '<div class="stat t-day"><div class="stat-num num">' + totals.day + '</div><div class="stat-lbl">نهاري</div></div>' +
+        '<div class="stat t-night"><div class="stat-num num">' + totals.night + '</div><div class="stat-lbl">ليلي</div></div>' +
+      '</div>' +
+      '<div class="small muted" style="margin-top:8px">أيام أقل من الحد الأدنى: <b class="num">' + shortDays + '</b> · المتوسط لكل ممرضة: <b class="num">' + avg + '</b> وردية</div>' +
+      '<div class="search-row" style="margin-top:10px"><input class="f-in" id="staffSearch" type="search" placeholder="ابحثي بالاسم أو الكود…" value="' + esc(state.staffQ || '') + '"></div>' +
+      '<button type="button" class="btn btn-primary btn-block" data-action="open-report">تقرير الشهر وطباعته (A4)</button>' +
+      '<button type="button" class="btn btn-ghost btn-block" style="margin-top:8px" data-action="open-pen">سجل الجزاءات</button>' +
+      '</div>';
+
+    var rows = list.map(function (r) {
+      var c = r.c;
+      var inner = '<span class="pa">' + initials(r.n.name) + '</span>' +
+        '<span class="pick-main"><span class="pick-t">' + esc(r.n.name) + '</span>' +
+        '<span class="pick-s"><span class="num">' + esc(r.n.code || r.n.id) + '</span> · ن <span class="num">' + c.day +
+        '</span> · ل <span class="num">' + c.night + '</span></span></span>' +
+        (penCountFor(r.n.id) ? '<span class="pen-badge num" title="جزاءات سارية">' + penCountFor(r.n.id) + '</span>' : '') +
+        '<span class="staff-total num">' + c.total + '</span>';
+      return canEdit
+        ? '<button type="button" class="pick-row" data-action="edit-staff" data-id="' + r.n.id + '">' + inner + '</button>'
+        : '<div class="pick-row" style="cursor:default">' + inner + '</div>';
+    }).join('');
+
+    $('#view-staff').innerHTML = demoNote() + head +
+      '<div class="card"><div class="sec-head"><span class="sec-title">القائمة</span>' +
+      '<span class="sec-note">' + (canEdit ? 'اضغطي على الاسم للتعديل' : 'قائمة القسم') + '</span></div>' +
+      (rows || '<div class="empty-state"><b>لا نتيجة</b>جرّبي جزءاً من الاسم أو الكود</div>') + '</div>';
+
+    var si = $('#staffSearch');
+    if (si) {
+      si.addEventListener('input', function () {
+        state.staffQ = si.value;
+        renderStaff();
+        var a = $('#staffSearch');
+        if (a) { a.focus(); a.setSelectionRange(a.value.length, a.value.length); }
+      });
+    }
+  }
+
+  function openStaffEdit(id) {
+    if (state.role !== 'head') return;
+    var n = nurseById(id);
+    openSheet(sheetHead('تعديل بيانات الزميلة', esc(n.name)) +
+      '<label class="gate-lbl" for="stName">الاسم كما يظهر في التطبيق</label>' +
+      '<input class="gate-in" id="stName" type="text" value="' + esc(n.name) + '">' +
+      '<label class="gate-lbl" for="stCode">كود الدخول</label>' +
+      '<input class="gate-in num" id="stCode" type="text" value="' + esc(n.code || n.id) + '" autocapitalize="off" autocorrect="off" spellcheck="false">' +
+      '<div class="small muted" style="margin:-6px 2px 14px">حروف إنجليزية صغيرة وأرقام فقط. تغيير الكود يغيّر ما تكتبه هي عند الدخول، ولا يغيّر كلمة المرور.</div>' +
+      '<button type="button" class="btn btn-primary btn-block" data-action="save-staff" data-id="' + id + '">حفظ</button>');
+  }
+
+  function saveStaff(id) {
+    if (state.role !== 'head') return;
+    var n = nurseById(id);
+    var nameEl = $('#stName'), codeEl = $('#stCode');
+    if (!nameEl || !codeEl) return;
+    var name = (nameEl.value || '').trim().replace(/\s+/g, ' ');
+    var code = (codeEl.value || '').trim().toLowerCase().replace(/\s+/g, '');
+    if (name.length < 3) { toast('الاسم قصير جداً'); return; }
+    if (!/^[a-z0-9]{3,20}$/.test(code)) { toast('الكود: من 3 إلى 20 حرفاً إنجليزياً صغيراً أو رقماً'); return; }
+    var clash = D.STAFF.concat([D.HEAD]).filter(function (x) { return x.id !== id && String(x.code || '') === code; });
+    if (clash.length) { toast('هذا الكود مستخدم بالفعل'); return; }
+
+    var oldCode = n.code || id;
+    var email = n.email || (oldCode + '@rota.local');
+    var batch = db.batch();
+    batch.set(db.collection(STAFF).doc(id), { name: name, code: code }, { merge: true });
+    if (oldCode !== code) {
+      batch.set(db.collection('codes').doc(code), { email: email, staffId: id }, { merge: true });
+      batch.delete(db.collection('codes').doc(oldCode));
+    }
+    var btn = $('[data-action="save-staff"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'جارٍ الحفظ…'; }
+    batch.commit().then(function () {
+      closeSheet();
+      toast('تم حفظ بيانات ' + name.split(' ')[0]);
+    }).catch(function (e) {
+      if (window.console) console.error(e);
+      if (btn) { btn.disabled = false; btn.textContent = 'حفظ'; }
+      toast('تعذّر الحفظ — حاولي مرة أخرى');
+    });
+  }
+
+  /* ---------- التنبيهات ---------- */
+  function notifySupported() { return typeof Notification !== 'undefined'; }
+  function notifyStateLabel() {
+    if (!notifySupported()) return 'هذا المتصفح لا يدعم التنبيهات';
+    if (Notification.permission === 'granted') return 'مفعّلة على هذا الجهاز';
+    if (Notification.permission === 'denied') return 'مرفوضة من إعدادات المتصفح';
+    return 'غير مفعّلة على هذا الجهاز';
+  }
+  function enableNotify() {
+    if (!notifySupported()) { toast('هذا المتصفح لا يدعم التنبيهات'); return; }
+    if (Notification.permission === 'denied') { toast('التنبيهات مرفوضة من إعدادات المتصفح — افتحيها من هناك'); return; }
+    Notification.requestPermission().then(function (p) {
+      if (p === 'granted') {
+        db.collection(USERS).doc(state.uid).set({ notify: true }, { merge: true }).catch(function () { });
+        toast('تم تفعيل التنبيهات على هذا الجهاز');
+      } else {
+        toast('لم يُسمح بالتنبيهات');
+      }
+      closeSheet();
+      openAccount();
+    });
+  }
+  function notifyNewSwap() {
+    try {
+      if (!notifySupported() || Notification.permission !== 'granted') return;
+      if (!document.hidden) return;
+      new Notification('طلب تبديل جديد', { body: 'لديك طلب تبديل وردية بانتظار موافقتك.', dir: 'rtl', lang: 'ar' });
+    } catch (e) { }
+  }
+
+  /* ---------- التقرير الشهري ---------- */
+  function openReport() {
+    if (state.role !== 'head' && state.role !== 'supervisor') return;
+    renderReport();
+    $('#reportRoot').hidden = false;
+    window.scrollTo(0, 0);
+  }
+
+  function closeReport() {
+    $('#reportRoot').hidden = true;
+  }
+
+  function printReport() {
+    window.print();
+  }
+
+  function renderReport() {
+    var mi = monthInfo(), keys = monthKeys();
+    var rows = '', t = { day: 0, night: 0, total: 0, hours: 0 };
+    D.STAFF.forEach(function (n, i) {
+      var c = shiftCountsFor(n.id, keys);
+      t.day += c.day; t.night += c.night; t.total += c.total; t.hours += c.hours;
+      rows += '<tr>' +
+        '<td class="num">' + (i + 1) + '</td>' +
+        '<td class="nm">' + esc(n.name) + '</td>' +
+        '<td class="num">' + esc(n.code || n.id) + '</td>' +
+        '<td class="num">' + c.day + '</td>' +
+        '<td class="num">' + c.night + '</td>' +
+        '<td class="num"><b>' + c.total + '</b></td>' +
+        '<td class="num">' + c.hours + '</td>' +
+        '</tr>';
+    });
+    var shortDays = 0;
+    for (var d = 0; d < keys.length; d++) if (shortDay(keys[d])) shortDays++;
+    var avg = D.STAFF.length ? (t.total / D.STAFF.length).toFixed(1) : '0';
+    var today = new Date();
+    var stamp = today.getDate() + '/' + (today.getMonth() + 1) + '/' + today.getFullYear();
+
+    $('#reportRoot').innerHTML =
+      '<div class="report-bar">' +
+        '<span class="rep-title">تقرير ' + MONTH_NAMES[mi.m - 1] + ' ' + mi.y + '</span>' +
+        '<button type="button" class="btn btn-ghost" data-action="close-report">إغلاق</button>' +
+        '<button type="button" class="btn btn-primary" data-action="print-report">طباعة / PDF</button>' +
+      '</div>' +
+      '<div class="report-sheet">' +
+        '<div class="rep-head">' +
+          '<div><h1>تقرير توزيع الورديات</h1>' +
+          '<div class="rep-sub">' + esc(D.DEPT) + ' · ' + MONTH_NAMES[mi.m - 1] + ' ' + mi.y + '</div></div>' +
+          '<div class="rep-meta">تاريخ التقرير: <span class="num">' + stamp + '</span><br>عدد الممرضات: <span class="num">' + D.STAFF.length + '</span></div>' +
+        '</div>' +
+        '' +
+        '<div class="rep-summary">' +
+          '<span>إجمالي الورديات<b class="num">' + t.total + '</b></span>' +
+          '<span>نهاري<b class="num">' + t.day + '</b></span>' +
+          '<span>ليلي<b class="num">' + t.night + '</b></span>' +
+          '<span>إجمالي الساعات<b class="num">' + t.hours + '</b></span>' +
+          '<span>المتوسط لكل ممرضة<b class="num">' + avg + '</b></span>' +
+          '<span>أيام أقل من الحد الأدنى<b class="num">' + shortDays + '</b></span>' +
+        '</div>' +
+        '<table class="rep-table">' +
+          '<thead><tr>' +
+            '<th>#</th><th>الممرضة</th><th>الكود</th><th>نهاري</th><th>ليلي</th><th>الإجمالي</th><th>ساعات</th>' +
+          '</tr></thead>' +
+          '<tbody>' + rows + '</tbody>' +
+          '<tfoot><tr>' +
+            '<td colspan="3">الإجمالي</td>' +
+            '<td class="num">' + t.day + '</td><td class="num">' + t.night + '</td>' +
+            '<td class="num">' + t.total + '</td><td class="num">' + t.hours + '</td>' +
+          '</tr></tfoot>' +
+        '</table>' +
+        '<div class="rep-foot"><span>التغطية المطلوبة في الوردية: نهاري 15 · ليلي 15</span><span>توزيع الورديات — قسم التمريض</span></div>' +
+      '</div>';
+  }
+
+  /* ---------- حسابي: الاسم وكلمة المرور ---------- */
+  function ownErr(msg) {
+    var el = $('#ownErr');
+    if (!el) return;
+    el.textContent = msg || '';
+    el.hidden = !msg;
+  }
+
+  function openOwnName() {
+    var me = nurseById(state.me);
+    openSheet(sheetHead('اسمي في التطبيق', 'يظهر في التوزيع والتقارير') +
+      '<label class="gate-lbl" for="ownName">الاسم</label>' +
+      '<input class="gate-in" id="ownName" type="text" value="' + esc(me.name) + '">' +
+      '<div class="gate-err" id="ownErr" hidden></div>' +
+      '<button type="button" class="btn btn-primary btn-block" data-action="save-own-name">حفظ</button>');
+  }
+
+  function saveOwnName() {
+    var el = $('#ownName');
+    if (!el) return;
+    var name = (el.value || '').trim().replace(/\s+/g, ' ');
+    if (name.length < 3) { ownErr('الاسم قصير جداً'); return; }
+    var btn = $('[data-action="save-own-name"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'جارٍ الحفظ…'; }
+    db.collection(STAFF).doc(state.me).set({ name: name }, { merge: true }).then(function () {
+      closeSheet();
+      toast('تم تحديث اسمك');
+    }).catch(function (e) {
+      if (window.console) console.error(e);
+      if (btn) { btn.disabled = false; btn.textContent = 'حفظ'; }
+      ownErr('تعذّر الحفظ — حاولي مرة أخرى');
+    });
+  }
+
+  function openOwnPass() {
+    openSheet(sheetHead('تغيير كلمة المرور', 'أدخلي كلمتك الحالية ثم الجديدة') +
+      '<label class="gate-lbl" for="curPass">كلمة المرور الحالية</label>' +
+      '<input class="gate-in" id="curPass" type="password" autocomplete="current-password">' +
+      '<label class="gate-lbl" for="ownP1">كلمة المرور الجديدة</label>' +
+      '<input class="gate-in" id="ownP1" type="password" autocomplete="new-password">' +
+      '<label class="gate-lbl" for="ownP2">تأكيدها</label>' +
+      '<input class="gate-in" id="ownP2" type="password" autocomplete="new-password">' +
+      '<div class="gate-err" id="ownErr" hidden></div>' +
+      '<button type="button" class="btn btn-primary btn-block" data-action="save-own-pass">حفظ كلمة المرور</button>');
+  }
+
+  function saveOwnPass() {
+    var cur = $('#curPass'), p1 = $('#ownP1'), p2 = $('#ownP2');
+    if (!cur || !p1 || !p2) return;
+    var a = p1.value || '', b = p2.value || '';
+    if (!cur.value) { ownErr('أدخلي كلمة المرور الحالية'); return; }
+    if (a.length < 8) { ownErr('كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل'); return; }
+    if (a !== b) { ownErr('كلمتا المرور غير متطابقتين'); return; }
+    var u = auth.currentUser;
+    if (!u || !u.email) { ownErr('انتهت الجلسة. سجّلي الدخول من جديد.'); return; }
+    var btn = $('[data-action="save-own-pass"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'جارٍ الحفظ…'; }
+    ownErr('');
+    var cred = firebase.auth.EmailAuthProvider.credential(u.email, cur.value);
+    u.reauthenticateWithCredential(cred).then(function () {
+      return u.updatePassword(a);
+    }).then(function () {
+      closeSheet();
+      toast('تم تغيير كلمة المرور');
+    }).catch(function (e) {
+      if (window.console) console.error(e);
+      if (btn) { btn.disabled = false; btn.textContent = 'حفظ كلمة المرور'; }
+      var msg = 'تعذّر تغيير كلمة المرور. حاولي مرة أخرى.';
+      if (e && (e.code === 'auth/wrong-password' || e.code === 'auth/invalid-credential')) msg = 'كلمة المرور الحالية غير صحيحة';
+      else if (e && e.code === 'auth/weak-password') msg = 'كلمة المرور ضعيفة. استخدمي 8 أحرف أو أكثر.';
+      else if (e && e.code === 'auth/too-many-requests') msg = 'محاولات كثيرة. انتظري قليلاً ثم أعيدي المحاولة.';
+      ownErr(msg);
+    });
+  }
+
+  /* ---------- اسم القسم ---------- */
+  function openDeptName() {
+    if (state.role !== 'head') return;
+    openSheet(sheetHead('اسم القسم', 'يظهر في الترويسة والتقرير وشاشة الدخول') +
+      '<label class="gate-lbl" for="deptNameIn">اسم القسم</label>' +
+      '<input class="gate-in" id="deptNameIn" type="text" value="' + esc(D.DEPT) + '">' +
+      '<div class="gate-err" id="ownErr" hidden></div>' +
+      '<button type="button" class="btn btn-primary btn-block" data-action="save-dept">حفظ</button>');
+  }
+
+  function saveDeptName() {
+    if (state.role !== 'head') return;
+    var el = $('#deptNameIn');
+    if (!el) return;
+    var v = (el.value || '').trim().replace(/\s+/g, ' ');
+    if (v.length < 3) { ownErr('الاسم قصير جداً'); return; }
+    db.collection('settings').doc('dept').set({ name: v }, { merge: true })
+      .then(function () { D.setDept(v); applyDept(); closeSheet(); toast('تم تحديث اسم القسم'); })
+      .catch(function (e) { if (window.console) console.error(e); ownErr('تعذّر الحفظ — حاولي مرة أخرى'); });
+  }
+
+  /* ---------- الرغبات: طلبات التفضيل الشهرية ---------- */
+  function isReviewer() { return state.role === 'head' || state.role === 'supervisor'; }
+  function monthKeyOf(mi) { return mi.y + '-' + H.pad(mi.m); }
+  var WISH_TYPES = {
+    day:   { label: 'نهاري', time: '09:00–21:00', short: 'ن' },
+    night: { label: 'ليلي', time: '21:00–09:00', short: 'ل' },
+    both:  { label: 'نهاري مع ليلي', time: '09:00–21:00 و 21:00–09:00', short: 'ن+ل' }
+  };
+  /* الوقت يُكتب كرقمين منفصلين حول «و» حتى لا يختلط اتجاه النص في الوردية المزدوجة */
+  function wishTimeHTML(t) {
+    if (t === 'both') {
+      return '<span class="num">09:00–21:00</span> + <span class="num">21:00–09:00</span>';
+    }
+    return '<span class="num">' + wishTime(t) + '</span>';
+  }
+  function wishLabel(t) { return (WISH_TYPES[t] || {}).label || t; }
+  function wishTime(t) { return (WISH_TYPES[t] || {}).time || ''; }
+  function wishShort(t) { return (WISH_TYPES[t] || {}).short || ''; }
+
+  function wishStatusLabel(s) {
+    return { pending: 'بانتظار المراجعة', approved: 'مقبولة', rejected: 'مرفوضة', withdrawn: 'مسحوبة' }[s] || s;
+  }
+  function wishById(id) {
+    for (var i = 0; i < state.wishes.length; i++) if (state.wishes[i].id === id) return state.wishes[i];
+    return null;
+  }
+  function pendingWishes() {
+    return state.wishes.filter(function (w) { return w.status === 'pending'; });
+  }
+  function monthWishes() {
+    var mk = monthKeyOf(monthInfo());
+    var list = state.wishes.filter(function (w) { return w.month === mk; });
+    if (!isReviewer()) list = list.filter(function (w) { return w.nurseId === state.me; });
+    return list.slice().sort(function (a, b) {
+      return String(a.dateKey + a.type).localeCompare(String(b.dateKey + b.type));
+    });
+  }
+
+  function renderWish() {
+    var mi = monthInfo();
+    var pending = pendingWishes();
+    var list = monthWishes();
+
+    var supSelf = isReviewer() && state.wishTab === 'mine';
+    if (isReviewer() && !supSelf) {
+      var byNurse = {};
+      list.forEach(function (w) {
+        if (w.status === 'withdrawn') return;
+        if (!byNurse[w.nurseId]) byNurse[w.nurseId] = [];
+        byNurse[w.nurseId].push(w);
+      });
+      var reviewIds = [], archiveIds = [];
+      Object.keys(byNurse).forEach(function (nid) {
+        var items = byNurse[nid];
+        var hasPending = items.some(function (w) { return w.status === 'pending'; });
+        (hasPending ? reviewIds : archiveIds).push(nid);
+      });
+      if (state.wishTab !== 'archive') state.wishTab = 'review';
+      var isArchive = state.wishTab === 'archive';
+      var ids = isArchive ? archiveIds : reviewIds;
+      var rows = ids.map(function (nid) { return wishGroupCard(nid, byNurse[nid], isArchive); }).join('');
+      $('#view-wish').innerHTML =
+        '<div class="card card-tight" style="margin-bottom:10px">' +
+          '<div class="sec-head"><span class="sec-title">رغبات ' + MONTH_NAMES[mi.m - 1] + ' ' + mi.y + '</span>' +
+          '<span class="sec-note"><span class="num">' + reviewIds.length + '</span> قيد المراجعة · <span class="num">' + archiveIds.length + '</span> بالأرشيف</span></div>' +
+          '<div class="seg" style="margin-top:9px">' +
+            '<button type="button" class="seg-btn' + (isArchive ? '' : ' on') + '" data-action="wish-tab" data-type="review">قيد المراجعة' +
+              (pending.length ? ' <span class="seg-badge num">' + pending.length + '</span>' : '') + '</button>' +
+            '<button type="button" class="seg-btn' + (isArchive ? ' on' : '') + '" data-action="wish-tab" data-type="archive">الأرشيف</button>' +
+            (state.role === 'supervisor' ? '<button type="button" class="seg-btn" data-action="wish-tab" data-type="mine">رغبتي</button>' : '') +
+          '</div>' +
+          '<p class="small muted" style="margin:8px 2px 0">' + (isArchive
+            ? 'أرشيف ' + MONTH_NAMES[mi.m - 1] + ' ' + mi.y + ': طلبات اكتملت مراجعتها — للقراءة فقط. غيّري الشهر من الشريط بالأعلى لعرض شهر آخر.'
+            : 'الطلبات التي ما زالت تحتاج مراجعة. البطاقة تنتقل إلى الأرشيف بعد قبول كل أيامها.') + '</p>' +
+        '</div>' +
+        '<div class="card">' +
+          '<div class="sec-head"><span class="sec-title">' + (isArchive ? 'الأرشيف' : 'الطلبات') + '</span>' +
+          '<span class="sec-note">' + (ids.length ? (isArchive ? 'مقروء فقط' : 'كل ممرضة في بطاقة واحدة') : 'لا شيء بعد') + '</span></div>' +
+          (rows || '<div class="empty-state"><b>' + (isArchive ? 'لا شيء في الأرشيف لهذا الشهر' : 'لا توجد طلبات بانتظار المراجعة') + '</b>' +
+            (isArchive ? 'الطلبات المكتملة تظهر هنا بعد قبول أيامها' : 'اختاري شهراً آخر من الشريط بالأعلى') + '</div>') +
+        '</div>';
+      return;
+    }
+
+    var days = monthDays();
+    var first = H.key(mi.y, mi.m, 1);
+    var offset = (H.parseKey(first).getDay() + 1) % 7;
+    var cells = '';
+    for (var b = 0; b < offset; b++) cells += '<span class="day blank" aria-hidden="true"></span>';
+    for (var d = 1; d <= days; d++) {
+      var k = H.key(mi.y, mi.m, d);
+      var dw = list.filter(function (x) { return x.dateKey === k && x.status !== 'withdrawn'; });
+      var cls = 'day wishday' + (isToday(k) ? ' today' : '') + (dw.length ? ' worked' : '');
+      var inner = '<span class="day-num num">' + d + '</span>';
+      for (var q = 0; q < dw.length; q++) inner += pill(dw[q].type, wishShort(dw[q].type));
+      cells += '<button type="button" class="' + cls + '" data-action="wish-day" data-key="' + k +
+        '" aria-label="' + fmtLong(k) + '">' + inner + '</button>';
+    }
+
+    if (isReviewer()) list = list.filter(function (w) { return w.nurseId === state.me; });
+    var myPending = list.filter(function (w) { return w.status === 'pending'; });
+    var myHistory = list.filter(function (w) { return w.status !== 'pending'; });
+    var showHistory = state.wishTab === 'nurse-history';
+    var mineList = showHistory ? myHistory : myPending;
+    var mineRows = mineList.map(function (w) {
+      var acts = '';
+      if (w.status === 'pending') {
+        acts = '<div class="req-actions">' +
+          '<button type="button" class="btn btn-ghost" data-action="wish-open" data-id="' + w.id + '">تعديل</button>' +
+          '<button type="button" class="btn btn-ghost" data-action="wish-withdraw" data-id="' + w.id + '">سحب</button>' +
+          '</div>';
+      }
+      return '<div class="req">' +
+        '<div class="req-top"><span class="req-who">' + fmtLong(w.dateKey) + '</span>' +
+        '<span class="badge ' + w.status + '">' + wishStatusLabel(w.status) + '</span></div>' +
+        '<div class="summary">' +
+          '<div class="row"><span>الوردية</span><b>' + wishLabel(w.type) + ' · ' + wishTimeHTML(w.type) + '</b></div>' +
+          (w.note ? '<div class="row"><span>ملاحظتي</span><b style="font-weight:600">' + esc(w.note) + '</b></div>' : '') +
+          (w.rejectReason ? '<div class="row"><span>سبب الرفض</span><b style="font-weight:600;color:#b91c1c">' + esc(w.rejectReason) + '</b></div>' : '') +
+          (w.applied ? '<div class="row"><span>الجدول</span><b>أُضيفت إلى التوزيع</b></div>' : '') +
+        '</div>' + acts + '</div>';
+    }).join('');
+
+    $('#view-wish').innerHTML =
+      '<div class="card card-tight" style="margin-bottom:10px">' +
+        '<div class="sec-head"><span class="sec-title">رغباتي — ' + MONTH_NAMES[mi.m - 1] + ' ' + mi.y + '</span>' +
+        '<span class="sec-note">اضغطي على أي يوم لإضافة رغبة</span></div>' +
+        '<p class="small muted" style="margin:0 2px 10px">اختاري الأيام والورديات التي تفضّلينها قبل نشر التوزيع. ' +
+          'الرغبة ليست تبديلاً: التبديل يكون بعد النشر على وردية مسجّلة لكِ.</p>' +
+        '<div class="week-head">' + WEEK_HEAD.map(function (w) { return '<span>' + w + '</span>'; }).join('') + '</div>' +
+        '<div class="month-grid">' + cells + '</div>' +
+      '</div>' +
+      '<div class="card">' +
+        '<div class="sec-head"><span class="sec-title">طلباتي</span>' +
+        '<span class="sec-note"><span class="num">' + myPending.length + '</span> قيد المراجعة · <span class="num">' + myHistory.length + '</span> في السجل</span></div>' +
+        '<div class="seg" style="margin:8px 0 10px">' +
+          '<button type="button" class="seg-btn' + (showHistory ? '' : ' on') + '" data-action="wish-tab" data-type="mine">قيد المراجعة' +
+            (myPending.length ? ' <span class="seg-badge num">' + myPending.length + '</span>' : '') + '</button>' +
+          '<button type="button" class="seg-btn' + (showHistory ? ' on' : '') + '" data-action="wish-tab" data-type="nurse-history">السجل</button>' +
+        '</div>' +
+        (mineRows || '<div class="empty-state"><b>' + (showHistory ? 'لا يوجد سجل لهذا الشهر' : 'لا طلبات قيد المراجعة') + '</b>' +
+          (showHistory ? 'الطلبات المقبولة والمرفوضة تظهر هنا' : 'اضغطي على يوم في التقويم أعلاه') + '</div>') +
+      '</div>';
+  }
+
+  function wishGroupStatus(items) {
+    var p = 0, a = 0, r = 0;
+    items.forEach(function (w) {
+      if (w.status === 'pending') p++;
+      else if (w.status === 'approved') a++;
+      else if (w.status === 'rejected') r++;
+    });
+    if (p === items.length) return { cls: 'pending', label: 'كلها بانتظار المراجعة' };
+    if (a === items.length) return { cls: 'approved', label: 'مقبول' };
+    if (r === items.length) return { cls: 'rejected', label: 'مرفوض' };
+    return { cls: 'partial', label: 'مقبول جزئياً' };
+  }
+
+  function wishGroupCard(nurseId, items, readonly) {
+    var n = nurseById(nurseId);
+    var st = wishGroupStatus(items);
+    var pend = items.filter(function (w) { return w.status === 'pending'; }).length;
+    var open = !!state.wishOpen[nurseId];
+    var toggle = readonly
+      ? '<button type="button" class="btn btn-ghost" style="min-height:30px;padding:0 10px;font-size:11.5px" data-action="wish-toggle" data-nurse="' + esc(nurseId) + '">' + (open ? 'إخفاء الأيام' : 'عرض الأيام') + '</button>'
+      : '';
+    var rows = items.slice().sort(function (a, b) {
+      return a.dateKey < b.dateKey ? -1 : (a.dateKey > b.dateKey ? 1 : 0);
+    }).map(function (w) {
+      var acts = (w.status === 'pending' && !readonly)
+        ? '<div class="wd-acts">' +
+          '<button type="button" class="btn btn-ghost" data-action="wish-edit" data-id="' + w.id + '">تعديل</button>' +
+          '<button type="button" class="btn btn-ghost" data-action="wish-reject" data-id="' + w.id + '">رفض</button>' +
+          '</div>'
+        : ((w.status === 'approved' && !w.applied && isReviewer())
+          ? '<div class="wd-acts"><button type="button" class="btn btn-ghost" data-action="wish-apply" data-id="' + w.id + '">إضافتها إلى الجدول</button></div>'
+          : '');
+      return '<div class="wd-row">' +
+        '<div class="wd-main">' +
+          '<span class="wd-date">' + fmtLong(w.dateKey) + '</span>' +
+          '<span class="wd-shift">' + wishLabel(w.type) + ' · ' + wishTimeHTML(w.type) + '</span>' +
+          (w.note ? '<span class="wd-note">' + esc(w.note) + '</span>' : '') +
+          (w.rejectReason ? '<span class="wd-note" style="color:#b91c1c">سبب الرفض: ' + esc(w.rejectReason) + '</span>' : '') +
+          (w.applied ? '<span class="wd-note">أُضيفت إلى التوزيع</span>' : '') +
+        '</div>' +
+        '<span class="badge ' + w.status + '">' + wishStatusLabel(w.status) + '</span>' + acts +
+        '</div>';
+    }).join('');
+    return '<div class="wg-card">' +
+      '<div class="wg-head">' + avatarHTML(nurseId, 'id-av') +
+        '<span class="wg-tx"><span class="wg-name">' + esc(n.name) + '</span>' +
+        '<span class="wg-sub"><span class="num">' + esc(n.code || nurseId) + '</span> · <span class="num">' + items.length + '</span> يوم</span>' +
+        (isSupCode(nurseId) ? '<span class="sup-badge">مشرفة</span>' : '') + '</span>' +
+        '<span class="badge ' + st.cls + '">' + st.label + '</span>' +
+      '</div>' +
+      '<div class="wg-days"' + ((readonly && !open) ? ' hidden' : '') + '>' + rows + '</div>' +
+      (readonly ? '<div class="wg-actions">' + toggle + '</div>' :
+        (pend ? '<div class="wg-actions">' +
+          '<button type="button" class="btn btn-primary" data-action="wish-approve-all" data-nurse="' + esc(nurseId) + '">قبول الكل (' + pend + ')</button>' +
+          '<button type="button" class="btn btn-ghost" data-action="wish-reject-all" data-nurse="' + esc(nurseId) + '">رفض الكل</button>' +
+        '</div>' : '')) +
+      '</div>';
+  }
+
+  function approveAllWishes(nurseId) {
+    var items = pendingWishes().filter(function (w) { return w.nurseId === nurseId; });
+    if (!items.length) { toast('لا أيام بانتظار المراجعة'); return; }
+    var batch = db.batch();
+    items.forEach(function (w) {
+      batch.update(db.collection('wishes').doc(w.id), {
+        status: 'approved', reviewedBy: state.uid, reviewedAt: nowTs()
+      });
+    });
+    items.forEach(function (w) {
+      if (w.uid) notifyUser(w.uid, 'wish_answer', 'تم قبول ' + items.length + ' أيام من رغباتك', w.dateKey);
+    });
+    batch.commit().then(function () { toast('تم قبول ' + items.length + ' يوم'); })
+      .catch(function (e) { if (window.console) console.error(e); toast('تعذّر القبول'); });
+  }
+
+  function openRejectAllSheet(nurseId) {
+    var items = pendingWishes().filter(function (w) { return w.nurseId === nurseId; });
+    var n = nurseById(nurseId);
+    openSheet(sheetHead('رفض كل أيام ' + esc(n.name), items.length + ' يوم بانتظار المراجعة') +
+      '<label class="gate-lbl">سبب الرفض</label>' +
+      '<input class="gate-in" id="rejReason" type="text" maxlength="200" placeholder="سبب قصير يظهر للممرضة">' +
+      '<div class="gate-err" id="wishErr" hidden></div>' +
+      '<button type="button" class="btn btn-danger btn-block" style="margin-top:10px" data-action="wish-reject-all-save" data-nurse="' + esc(nurseId) + '">رفض الكل</button>');
+  }
+
+  function rejectAllWishes(nurseId) {
+    var el = $('#rejReason');
+    var reason = el ? el.value.trim().slice(0, 200) : '';
+    if (!reason) { wishErr('اكتبي سبباً قصيراً'); return; }
+    var items = pendingWishes().filter(function (w) { return w.nurseId === nurseId; });
+    var batch = db.batch();
+    items.forEach(function (w) {
+      batch.update(db.collection('wishes').doc(w.id), {
+        status: 'rejected', rejectReason: reason, reviewedBy: state.uid, reviewedAt: nowTs()
+      });
+    });
+    items.forEach(function (w) {
+      if (w.uid) notifyUser(w.uid, 'wish_answer', 'تم رفض ' + items.length + ' أيام من رغباتك', w.dateKey);
+    });
+    batch.commit().then(function () { closeSheet(); toast('تم رفض ' + items.length + ' يوم'); })
+      .catch(function (e) { if (window.console) console.error(e); wishErr('تعذّر الرفض'); });
+  }
+
+  function wishRowReviewer(w) {
+    var n = nurseById(w.nurseId);
+    var acts = '';
+    if (w.status === 'pending') {
+      acts = '<div class="req-actions">' +
+        '<button type="button" class="btn btn-ghost" data-action="wish-reject" data-id="' + w.id + '">رفض</button>' +
+        '<button type="button" class="btn btn-ghost" data-action="wish-edit" data-id="' + w.id + '">تعديل</button>' +
+        '<button type="button" class="btn btn-primary" data-action="wish-approve" data-id="' + w.id + '">قبول</button>' +
+        '</div>';
+    } else if (w.status === 'approved' && !w.applied) {
+      acts = '<div class="req-actions">' +
+        '<button type="button" class="btn btn-ghost btn-block" data-action="wish-apply" data-id="' + w.id + '">إضافتها إلى الجدول</button>' +
+        '</div>';
+    }
+    return '<div class="req">' +
+      '<div class="req-top"><span class="req-who">' + esc(n.name.split(' ').slice(0, 2).join(' ')) +
+        ' <span class="small muted num">' + esc(n.code || '') + '</span></span>' +
+      '<span class="badge ' + w.status + '">' + wishStatusLabel(w.status) + '</span></div>' +
+      '<div class="summary">' +
+        '<div class="row"><span>التاريخ</span><b>' + fmtLong(w.dateKey) + '</b></div>' +
+        '<div class="row"><span>الوردية</span><b>' + wishLabel(w.type) + ' · ' + wishTimeHTML(w.type) + '</b></div>' +
+        (w.note ? '<div class="row"><span>ملاحظة</span><b style="font-weight:600">' + esc(w.note) + '</b></div>' : '') +
+        (w.rejectReason ? '<div class="row"><span>سبب الرفض</span><b style="font-weight:600;color:#b91c1c">' + esc(w.rejectReason) + '</b></div>' : '') +
+      '</div>' + acts + '</div>';
+  }
+
+  function wishErr(msg) {
+    var el = $('#wishErr');
+    if (!el) return;
+    el.textContent = msg || '';
+    el.hidden = !msg;
+  }
+
+  function openWishSheet(dateKey, id) {
+    var w = id ? wishById(id) : null;
+    var dk = w ? w.dateKey : (dateKey || todayKey());
+    var tp = w ? w.type : 'day';
+    state.wishDraft = { id: id || null, dateKey: dk, type: tp };
+    openSheet(sheetHead(w ? 'تعديل الرغبة' : 'رغبة جديدة', 'اختاري التاريخ والوردية') +
+      '<label class="gate-lbl" for="wishDate">التاريخ</label>' +
+      '<input class="gate-in num" id="wishDate" type="date" value="' + dk + '">' +
+      '<label class="gate-lbl">الوردية</label>' +
+      '<div class="wish-pick">' +
+        '<button type="button" class="wish-opt' + (tp === 'day' ? ' on' : '') + '" data-action="wish-type" data-type="day">نهاري <span class="num">09:00–21:00</span></button>' +
+        '<button type="button" class="wish-opt' + (tp === 'night' ? ' on' : '') + '" data-action="wish-type" data-type="night">ليلي <span class="num">21:00–09:00</span></button>' +
+        '<button type="button" class="wish-opt' + (tp === 'both' ? ' on' : '') + '" data-action="wish-type" data-type="both">نهاري مع ليلي ' + wishTimeHTML('both') + '</button>' +
+      '</div>' +
+      '<label class="gate-lbl" for="wishNote">ملاحظة (اختياري)</label>' +
+      '<textarea class="note" id="wishNote" placeholder="مثال: عندي ظرف عائلي…">' + esc(w ? (w.note || '') : '') + '</textarea>' +
+      '<div class="gate-err" id="wishErr" hidden></div>' +
+      '<button type="button" class="btn btn-primary btn-block" style="margin-top:10px" data-action="wish-save">' +
+        (w ? 'حفظ التعديل' : 'إرسال الطلب') + '</button>' +
+      (w && w.status === 'pending'
+        ? '<button type="button" class="btn btn-danger btn-block" style="margin-top:8px" data-action="wish-withdraw" data-id="' + w.id + '">سحب الطلب</button>'
+        : ''));
+  }
+
+  function pickWishType(t) {
+    if (!state.wishDraft) return;
+    var di = $('#wishDate');
+    if (di && di.value) state.wishDraft.dateKey = di.value;
+    state.wishDraft.type = t;
+    $$('.wish-opt').forEach(function (b) {
+      b.classList.toggle('on', b.getAttribute('data-type') === t);
+    });
+  }
+
+  function saveWish() {
+    var d = state.wishDraft;
+    if (!d) return;
+    if (!WISH_TYPES[d.type]) d.type = 'day';
+    var di = $('#wishDate');
+    var dk = (di && di.value) ? di.value : d.dateKey;
+    if (!dk || !/^\d{4}-\d{2}-\d{2}$/.test(dk)) { wishErr('اختاري تاريخاً صحيحاً'); return; }
+    if (isLocked(dk)) { wishErr('هذا اليوم منتهٍ — لا يمكن إضافة رغبة فيه'); return; }
+    var noteEl = $('#wishNote');
+    var note = noteEl ? noteEl.value.trim().slice(0, 240) : '';
+    var mk = dk.slice(0, 7);
+    var btn = $('[data-action="wish-save"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'جارٍ الحفظ…'; }
+    wishErr('');
+
+    var done = function () { closeSheet(); toast(d.id ? 'تم حفظ التعديل' : 'تم إرسال الرغبة'); };
+    var failed = function (e) {
+      if (window.console) console.error(e);
+      if (btn) { btn.disabled = false; btn.textContent = d.id ? 'حفظ التعديل' : 'إرسال الطلب'; }
+      wishErr('تعذّر الحفظ — حاولي مرة أخرى');
+    };
+
+    if (d.id) {
+      db.collection('wishes').doc(d.id).update({
+        dateKey: dk, month: mk, type: d.type, note: note, updatedAt: nowTs()
+      }).then(done).catch(failed);
+    } else {
+      db.collection('wishes').add({
+        uid: state.uid,
+        nurseId: state.me,
+        name: nurseById(state.me).name,
+        month: mk,
+        dateKey: dk,
+        type: d.type,
+        note: note,
+        status: 'pending',
+        applied: false,
+        createdAt: nowTs()
+      }).then(function () {
+        notifyReviewers('wish', nurseById(state.me).name.split(' ')[0] + ' أرسلت رغبة · ' + fmtShort(dk), dk);
+        done();
+      }).catch(failed);
+    }
+  }
+
+  function withdrawWish(id) {
+    var w = wishById(id);
+    if (!w) return;
+    db.collection('wishes').doc(id).update({ status: 'withdrawn', updatedAt: nowTs() })
+      .then(function () { closeSheet(); toast('تم سحب الطلب'); })
+      .catch(function (e) { if (window.console) console.error(e); toast('تعذّر سحب الطلب'); });
+  }
+
+  function approveWish(id) {
+    logChange('wish', 'قبول طلب رغبة ' + id, { wish: id });
+    db.collection('wishes').doc(id).update({
+      status: 'approved', reviewedBy: state.uid, reviewedAt: nowTs()
+    }).then(function () {
+      var w = wishById(id);
+      if (w && w.uid) notifyUser(w.uid, 'wish_answer', 'تم قبول رغبتك · ' + fmtShort(w.dateKey), w.dateKey);
+      openApplySheet(id);
+    })
+      .catch(function (e) { if (window.console) console.error(e); toast('تعذّر قبول الطلب'); });
+  }
+
+  function openApplySheet(id) {
+    var w = wishById(id);
+    if (!w) return;
+    var day = dayOf(w.dateKey);
+    var types = w.type === 'both' ? ['day', 'night'] : [w.type];
+    var rows = '';
+    var allAlready = true;
+    types.forEach(function (t) {
+      var list = day[t] || [];
+      var already = list.indexOf(w.nurseId) !== -1;
+      if (!already) allAlready = false;
+      rows += '<div class="row"><span>' + SH[t].label + '</span><b class="num">' + list.length + ' / ' + D.REQUIREMENT[t] + '</b></div>' +
+        '<div class="row"><span>' + SH[t].label + ' — الحالة</span><b>' + (already ? 'مسجّلة بالفعل' : 'ستُضاف') + '</b></div>';
+    });
+    openSheet(sheetHead('إضافة إلى الجدول', fmtLong(w.dateKey) + ' · ' + wishLabel(w.type)) +
+      '<div class="summary">' +
+        '<div class="row"><span>الممرضة</span><b>' + esc(nurseById(w.nurseId).name) + '</b></div>' +
+        '<div class="row"><span>الوردية المطلوبة</span><b>' + wishLabel(w.type) + '</b></div>' +
+        rows +
+        '<div class="row"><span>الحالة</span><b>' + (allAlready ? 'مسجّلة بالفعل في هذه الورديات' : 'ستُضاف إلى الورديات الناقصة') + '</b></div>' +
+      '</div>' +
+      (allAlready
+        ? '<div class="small muted" style="margin:10px 2px">لن يتغيّر شيء في الجدول.</div>' +
+          '<button type="button" class="btn btn-primary btn-block" style="margin-top:8px" data-action="close-sheet">تم</button>'
+        : '<button type="button" class="btn btn-primary btn-block" style="margin-top:12px" data-action="wish-apply" data-id="' + id + '">أضيفيها إلى الجدول</button>' +
+          '<button type="button" class="btn btn-ghost btn-block" style="margin-top:8px" data-action="close-sheet">لاحقاً</button>'));
+  }
+
+  function applyWish(id) {
+    var w = wishById(id);
+    if (!w) return;
+    if (!guardLocked(w.dateKey)) return;
+    var ref = dayRef(w.dateKey);
+    var btn = $('[data-action="wish-apply"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'جارٍ الإضافة…'; }
+    ref.get().then(function (snap) {
+      var v = snap.exists ? snap.data() : {};
+      var dArr = (v.day || []).slice();
+      var nArr = (v.night || []).slice();
+      var types = w.type === 'both' ? ['day', 'night'] : [w.type];
+      var added = [];
+      types.forEach(function (t) {
+        var arr = t === 'day' ? dArr : nArr;
+        if (arr.indexOf(w.nurseId) === -1) { arr.push(w.nurseId); added.push(t); }
+      });
+      if (!added.length) return { already: true, added: [] };
+      return ref.set({
+        day: dArr, night: nArr,
+        status: v.status || 'published',
+        updatedAt: nowTs(), updatedBy: state.uid
+      }, { merge: true }).then(function () { return { already: false, added: added }; });
+    }).then(function (r) {
+      return db.collection('wishes').doc(id).update({ applied: true, appliedAt: nowTs() }).then(function () { return r; });
+    }).then(function (r) {
+      closeSheet();
+      toast(r.already ? 'كانت مسجّلة بالفعل'
+        : (r.added && r.added.length === 2 ? 'أُضيفت إلى الورديتين في ' + fmtShort(w.dateKey)
+          : 'أُضيفت إلى توزيع ' + fmtShort(w.dateKey)));
+    }).catch(function (e) {
+      if (window.console) console.error(e);
+      if (btn) { btn.disabled = false; btn.textContent = 'أضيفيها إلى الجدول'; }
+      toast('تعذّرت الإضافة — تأكدي من الاتصال');
+    });
+  }
+
+  function openRejectSheet(id) {
+    var w = wishById(id);
+    if (!w) return;
+    openSheet(sheetHead('رفض الرغبة', fmtLong(w.dateKey) + ' · ' + wishLabel(w.type)) +
+      '<label class="gate-lbl" for="rejReason">سبب الرفض (تراه الممرضة)</label>' +
+      '<textarea class="note" id="rejReason" placeholder="مثال: العدد مكتمل في هذه الوردية"></textarea>' +
+      '<div class="gate-err" id="wishErr" hidden></div>' +
+      '<button type="button" class="btn btn-danger btn-block" style="margin-top:10px" data-action="wish-reject-save" data-id="' + id + '">رفض الطلب</button>');
+  }
+
+  function rejectWish(id) {
+    logChange('wish', 'رفض طلب رغبة ' + id, { wish: id });
+    var el = $('#rejReason');
+    var reason = el ? el.value.trim().slice(0, 200) : '';
+    if (!reason) { wishErr('اكتبي سبباً قصيراً'); return; }
+    db.collection('wishes').doc(id).update({
+      status: 'rejected', rejectReason: reason, reviewedBy: state.uid, reviewedAt: nowTs()
+    }).then(function () {
+      var w = wishById(id);
+      if (w && w.uid) notifyUser(w.uid, 'wish_answer', 'تم رفض رغبتك · ' + fmtShort(w.dateKey), w.dateKey);
+      closeSheet(); toast('تم رفض الطلب');
+    })
+      .catch(function (e) { if (window.console) console.error(e); wishErr('تعذّر رفض الطلب'); });
+  }
+
+  function notifyNewWish() {
+    try {
+      if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+      if (!document.hidden) return;
+      new Notification('طلب رغبة جديد', { body: 'لديك طلب رغبة بانتظار المراجعة.', dir: 'rtl', lang: 'ar' });
+    } catch (e) { }
+  }
+  /* ---------- الإجراءات ---------- */
+  function nowTs() { return firebase.firestore.FieldValue.serverTimestamp(); }
+  function dayRef(k) { return db.collection(DAYS).doc(k); }
+  function fail(e) {
+    if (window.console) console.error(e);
+    toast('تعذّر الحفظ — تأكدي من الاتصال ثم أعيدي المحاولة');
+  }
+
+  function setView(v) {
+    if (v === 'admin' && state.role !== 'head') v = 'calendar';
+    if (v === 'staff' && state.role === 'nurse') v = 'calendar';
+    if (v === 'wish' && !state.wishInit) {
+      state.wishInit = true;
+      if (state.monthIdx === 0 && D.MONTHS.length > 1) state.monthIdx = 1;
+    }
+    state.view = v;
+    if (v === 'chat') { state.chatUnread = 0; }
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function setDayLock(k, locked, reason) {
+    logChange('lock', (locked ? 'قفل يوم ' : 'فتح يوم ') + k, { day: k });
+    if (state.role !== 'head') { toast('القفل والفتح لرئيسة التمريض فقط'); return Promise.resolve(false); }
+    var me = nurseById(state.me);
+    var entry = {
+      locked: locked,
+      at: new Date().toISOString(),
+      by: state.uid,
+      byName: me ? me.name : 'رئيسة التمريض'
+    };
+    if (reason) entry.reason = reason;
+    return db.collection('dayLocks').doc(k).set({
+      locked: locked,
+      updatedAt: nowTs(),
+      updatedBy: state.uid,
+      updatedByName: entry.byName,
+      lastAction: locked ? 'قفل' : 'فتح',
+      unlockedAt: locked ? null : nowTs(),
+      unlockedBy: locked ? null : state.uid,
+      unlockedByName: locked ? null : entry.byName,
+      history: firebase.firestore.FieldValue.arrayUnion(entry)
+    }, { merge: true }).then(function () {
+      toast(locked ? 'تم قفل اليوم' : 'تم فتح اليوم للتعديل');
+      return true;
+    }).catch(function (e) { if (window.console) console.error(e); toast('تعذّر تحديث القفل'); return false; });
+  }
+
+  /* يُنشئ سجل قفل لكل يوم منتهٍ لا سجل له — تقرأه القواعد لمنع تعديل الماضي */
+  function backfillLocks() {
+    if (state.role !== 'head') return;
+    var today = todayKey();
+    var missing = Object.keys(state.assignments).filter(function (k) {
+      return k < today && !state.locks[k];
+    }).slice(0, 120);
+    if (!missing.length) return;
+    var batch = db.batch();
+    missing.forEach(function (k) {
+      batch.set(db.collection('dayLocks').doc(k), {
+        locked: true,
+        auto: true,
+        updatedAt: nowTs(),
+        updatedBy: state.uid,
+        lastAction: 'قفل تلقائي'
+      }, { merge: true });
+    });
+    batch.commit().catch(function (e) { if (window.console) console.error(e); });
+  }
+
+  function toggleNurse(k, type, nurseId) {
+    if (state.role !== 'head') return;
+    if (!guardLocked(k)) return;
+    var day = state.assignments[k] || H.emptyDay();
+    var next = {};
+    ORDER.forEach(function (t) { next[t] = (day[t] || []).slice(); });
+    var i = next[type].indexOf(nurseId);
+    var added = (i === -1);
+    if (added) next[type].push(nurseId); else next[type].splice(i, 1);
+    var target = nurseById(nurseId);
+    if (target && target.uid) {
+      notifyUser(target.uid, 'shift',
+        (added ? 'أُضيفت لك وردية ' : 'أُزيلت ورديتك ') + (SH[type] ? SH[type].label : '') + ' في ' + fmtShort(k),
+        k);
+    }
+
+    state.assignments[k] = next;
+    state.dayStatus[k] = 'draft';
+    if (state.drafts.indexOf(k) === -1) state.drafts.push(k);
+    renderHeader();
+    renderAdmin();
+
+    var payload = { status: 'draft', updatedAt: nowTs(), updatedBy: state.uid };
+    ORDER.forEach(function (t) { payload[t] = next[t] || []; });
+    dayRef(k).set(payload, { merge: true }).catch(fail);
+  }
+
+  function publishDay(k) {
+    logChange('roster', 'نشر توزيع يوم ' + k, { day: k });
+    if (state.role !== 'head') return;
+    state.dayStatus[k] = 'published';
+    state.drafts = state.drafts.filter(function (x) { return x !== k; });
+    renderHeader();
+    renderAdmin();
+    dayRef(k).set({ status: 'published', publishedAt: nowTs(), publishedBy: state.uid }, { merge: true })
+      .then(function () { toast('تم نشر توزيع ' + fmtShort(k)); })
+      .catch(fail);
+  }
+
+  function publishAll() {
+    logChange('roster', 'نشر توزيع الشهر', {});
+    if (state.role !== 'head') return;
+    var list = state.drafts.slice();
+    if (!list.length) return;
+    var batch = db.batch();
+    list.forEach(function (k) {
+      batch.set(dayRef(k), { status: 'published', publishedAt: nowTs(), publishedBy: state.uid }, { merge: true });
+      state.dayStatus[k] = 'published';
+    });
+    state.drafts = [];
+    renderHeader();
+    renderAdmin();
+    batch.commit().then(function () { toast('تم نشر ' + list.length + ' يوم'); }).catch(fail);
+  }
+
+  /* نقل الورديتين في الجدول بعد قبول التبديل */
+  function applySwapToDays(s) {
+    if (isLocked(s.from.dateKey) || isLocked(s.to.dateKey)) { toast('أحد اليومين منتهٍ ولا يمكن تعديله'); return; }
+    var fromDay = state.assignments[s.from.dateKey] || H.emptyDay();
+    var toDay = state.assignments[s.to.dateKey] || H.emptyDay();
+    var nf = {
+      day: (fromDay.day || []).slice(),
+      night: (fromDay.night || []).slice()
+    };
+    var nt = {
+      day: (toDay.day || []).slice(),
+      night: (toDay.night || []).slice()
+    };
+    var i = nf[s.from.type].indexOf(s.requesterId);
+    if (i !== -1) nf[s.from.type].splice(i, 1);
+    if (nf[s.from.type].indexOf(s.targetId) === -1) nf[s.from.type].push(s.targetId);
+    var j = nt[s.to.type].indexOf(s.targetId);
+    if (j !== -1) nt[s.to.type].splice(j, 1);
+    if (nt[s.to.type].indexOf(s.requesterId) === -1) nt[s.to.type].push(s.requesterId);
+
+    var batch = db.batch();
+    batch.set(dayRef(s.from.dateKey), {
+      day: nf.day, night: nf.night,
+      status: state.dayStatus[s.from.dateKey] || 'published',
+      appliedSwap: s.id, updatedAt: nowTs(), updatedBy: state.uid
+    }, { merge: true });
+    batch.set(dayRef(s.to.dateKey), {
+      day: nt.day, night: nt.night,
+      status: state.dayStatus[s.to.dateKey] || 'published',
+      appliedSwap: s.id, updatedAt: nowTs(), updatedBy: state.uid
+    }, { merge: true });
+    batch.update(db.collection(SWAPS).doc(s.id), { applied: true, appliedAt: nowTs() });
+    return batch.commit();
+  }
+
+  function acceptSwap(id) {
+    var s = null;
+    for (var i = 0; i < state.swaps.length; i++) if (state.swaps[i].id === id) s = state.swaps[i];
+    if (!s || s.status !== 'pending') return;
+    if (!H.canTake(state.assignments, s.targetId, s.from.dateKey, s.from.type, s.to) ||
+        !H.canTake(state.assignments, s.requesterId, s.to.dateKey, s.to.type, s.from)) {
+      toast('لا يمكن التبديل: ستصبح إحداكما في ورديتين في اليوم نفسه');
+      return;
+    }
+    s.status = 'accepted';
+    s.applied = false;
+    render();
+    db.collection(SWAPS).doc(id).update({ status: 'accepted', resolvedAt: nowTs(), applied: false, acceptedBy: state.uid })
+      .then(function () { return applySwapToDays(s); })
+      .then(function () { toast('تم التبديل بينكما بنجاح'); })
+      .catch(function (e) {
+        if (window.console) console.error(e);
+        toast('تم القبول، لكن تعذّر تحديث الجدول — اضغطي «تطبيق التبديل»');
+        render();
+      });
+  }
+
+  function retryApply(id) {
+    var s = null;
+    for (var i = 0; i < state.swaps.length; i++) if (state.swaps[i].id === id) s = state.swaps[i];
+    if (!s || s.status !== 'accepted' || s.applied) return;
+    applySwapToDays(s)
+      .then(function () { toast('تم تطبيق التبديل على الجدول'); })
+      .catch(function (e) { fail(e); });
+  }
+
+  function resolveSwap(id, status) {
+    for (var i = 0; i < state.swaps.length; i++) {
+      if (state.swaps[i].id === id) state.swaps[i].status = status;
+    }
+    render();
+    db.collection(SWAPS).doc(id).update({ status: status, resolvedAt: nowTs() })
+      .then(function () { toast(status === 'declined' ? 'تم رفض الطلب' : 'تم إلغاء الطلب'); })
+      .catch(fail);
+  }
+
+  function sendSwap() {
+    var w = state.wiz;
+    var noteEl = $('#wizNote');
+    var note = noteEl ? noteEl.value.trim() : '';
+    if (!w || !w.mine || !w.theirs || !w.target) return;
+    var tgt = nurseById(w.target);
+    var btn = $('[data-action="wiz-send"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'جارٍ الإرسال…'; }
+
+    db.collection(SWAPS).add({
+      requesterId: state.me,
+      targetId: w.target,
+      requesterUid: state.uid,
+      targetUid: tgt.uid || null,
+      from: { nurseId: state.me, dateKey: w.mine.dateKey, type: w.mine.type },
+      to: { nurseId: w.target, dateKey: w.theirs.dateKey, type: w.theirs.type },
+      note: note,
+      status: 'pending',
+      applied: false,
+      createdAt: nowTs()
+    }).then(function () {
+      closeSheet();
+      state.view = 'swap';
+      render();
+      window.scrollTo(0, 0);
+      notifyUser(tgt.uid, 'swap',
+        'طلب تبديل من ' + nurseById(state.me).name.split(' ')[0] + ' · ' + fmtShort(w.mine.dateKey), w.mine.dateKey);
+      toast('تم إرسال الطلب إلى ' + tgt.name.split(' ')[0]);
+    }).catch(function (e) {
+      if (btn) { btn.disabled = false; btn.textContent = 'إرسال الطلب'; }
+      fail(e);
+    });
+  }
+
+  function openChangePass() {
+    closeSheet();
+    openPassPanel(false);
+  }
+
+  function signOut() {
+    closeSheet();
+    if (auth) auth.signOut().then(function () { location.reload(); });
+  }
+  /* ---------- الأحداث ---------- */
+  document.addEventListener('click', function (ev) {
+    var node = ev.target;
+    while (node && node !== document && !node.getAttribute) node = node.parentNode;
+    var t = node && node.getAttribute ? node : null;
+    while (t && t !== document && !t.getAttribute('data-action')) t = t.parentNode;
+    if (!t || t === document || !t.getAttribute) return;
+
+    var act = t.getAttribute('data-action');
+    var key = t.getAttribute('data-key');
+    var type = t.getAttribute('data-type');
+    var id = t.getAttribute('data-id') || t.getAttribute('data-nurse');
+
+    switch (act) {
+      case 'close-sheet': closeSheet(); break;
+      case 'open-account': openAccount(); break;
+      case 'dist-print': printDist(); break;
+      case 'slot-clear': { var sl = t.getAttribute('data-slot') || ''; if (sl) { window.__roomForce = null; saveRoom(sl, ''); toast('أُفرغت ' + sl); } break; }
+      case 'accounts-open': openAccounts(); break;
+      case 'acc-create': createAccount(t.getAttribute('data-staff') || ''); break;
+      case 'acc-reset': resetAccount(t.getAttribute('data-email') || ''); break;
+      case 'backup-open': openBackupSheet(); break;
+      case 'backup-create': createBackup(); break;
+      case 'backup-restore': openRestoreConfirm(t.getAttribute('data-id') || ''); break;
+      case 'backup-restore-go': runRestore(t.getAttribute('data-id') || ''); break;
+      case 'toggle-theme': { var curT = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light'; window.__setTheme(curT); toast(curT === 'light' ? 'الوضع الفاتح' : 'الوضع الداكن'); break; }
+      case 'change-pass': openOwnPass(); break;
+      case 'edit-own-name': openOwnName(); break;
+      case 'save-own-name': saveOwnName(); break;
+      case 'save-own-pass': saveOwnPass(); break;
+      case 'edit-dept': openDeptName(); break;
+      case 'save-dept': saveDeptName(); break;
+      case 'sign-out': signOut(); break;
+      case 'month-prev':
+        if (state.monthIdx > 0) { state.monthIdx--; render(); window.scrollTo(0, 0); }
+        break;
+      case 'month-next':
+        if (state.monthIdx < D.MONTHS.length - 1) { state.monthIdx++; render(); window.scrollTo(0, 0); }
+        break;
+      case 'open-day': openDay(key); break;
+      case 'dist-prev': state.distDate = H.shiftKey(distKey(), -1); loadDist(); break;
+      case 'dist-next': state.distDate = H.shiftKey(distKey(), 1); loadDist(); break;
+      case 'room-edit': openRoomEdit(t.getAttribute('data-room') || ''); break;
+      case 'room-pick': saveRoom(t.getAttribute('data-room') || '', t.getAttribute('data-nurse') || ''); break;
+      case 'room-clear': saveRoom(t.getAttribute('data-room') || '', ''); break;
+      case 'slot-take': { saveRoom(t.getAttribute('data-slot') || '', t.getAttribute('data-nurse') || '', undefined); break; }
+      case 'room-save-from': { var rf = document.getElementById('roomFrom'); saveRoom(t.getAttribute('data-room') || '', (((state.dist||{}).rooms||{})[t.getAttribute('data-room')]||{}).nurse || '', rf ? rf.value.trim() : ''); break; }
+      case 'dist-edit': openDistEdit(key); break;
+      case 'dist-toggle': toggleDistCase(key, t.getAttribute('data-code') || ''); break;
+      case 'dist-remove': removeDistCase(key, t.getAttribute('data-code') || ''); break;
+      case 'dept-settings': openDeptSettings(); break;
+      case 'changelog-open': openChangeLog(); break;
+      case 'dept-save': saveDeptSettings(); break;
+      case 'sup-open': openSupSheet(key); break;
+      case 'sup-set': setSup(key, t.getAttribute('data-code') || ''); break;
+      case 'edit-day':
+        if (state.role !== 'head') { toast('التعديل متاح لرئيسة التمريض فقط'); break; }
+        closeSheet(); state.adminDay = key; state.view = 'admin'; render(); window.scrollTo(0, 0);
+        break;
+      case 'pick-day':
+        state.adminDay = key; renderAdmin(); renderHeader();
+        break;
+      case 'toggle-nurse': toggleNurse(key, type, id); break;
+      case 'unlock-day':
+        closeSheet();
+        setDayLock(key, false).then(function (ok) { if (ok) { openDay(key); } });
+        break;
+      case 'relock-day':
+        closeSheet();
+        setDayLock(key, true).then(function (ok) { if (ok) { openDay(key); } });
+        break;
+      case 'edit-staff': openStaffEdit(id); break;
+      case 'save-staff': saveStaff(id); break;
+      case 'enable-notify': enableNotify(); break;
+      case 'open-report': openReport(); break;
+      case 'close-report': closeReport(); break;
+      case 'print-report': printReport(); break;
+      case 'publish-day': publishDay(state.adminDay); break;
+      case 'publish-all': publishAll(); break;
+      case 'dept-day':
+        dept.day = key; renderDept(); window.scrollTo(0, 0);
+        break;
+      case 'dept-type':
+        dept.type = type || 'all'; renderDept();
+        break;
+      case 'start-swap': startWizard(null); break;
+      case 'go-dept': setView('dept'); break;
+      case 'swap-this':
+        startWizard({ nurseId: state.me, dateKey: key, type: type });
+        break;
+      case 'wiz-mine':
+        state.wiz.mine = { nurseId: state.me, dateKey: key, type: type };
+        state.wiz.step = 2; state.wiz.target = null; state.wiz.theirs = null;
+        renderWizard();
+        break;
+      case 'wiz-target':
+        state.wiz.target = id; state.wiz.theirs = null; renderWizard();
+        break;
+      case 'wiz-theirs':
+        state.wiz.theirs = { nurseId: state.wiz.target, dateKey: key, type: type };
+        state.wiz.step = 3; renderWizard();
+        break;
+      case 'wiz-back':
+        if (state.wiz.step === 3) { state.wiz.step = 2; state.wiz.theirs = null; }
+        else { state.wiz.step = 1; state.wiz.target = null; state.wiz.theirs = null; }
+        renderWizard();
+        break;
+      case 'wiz-back-nurse':
+        state.wiz.target = null; state.wiz.theirs = null; renderWizard();
+        break;
+      case 'wiz-send': sendSwap(); break;
+      case 'req-accept': acceptSwap(id); break;
+      case 'req-decline': resolveSwap(id, 'declined'); break;
+      case 'req-cancel': resolveSwap(id, 'cancelled'); break;
+      case 'req-apply': retryApply(id); break;
+      case 'wish-day': openWishSheet(key, null); break;
+      case 'wish-open': openWishSheet(null, id); break;
+      case 'wish-edit': openWishSheet(null, id); break;
+      case 'wish-type': pickWishType(type); break;
+      case 'wish-save': saveWish(); break;
+      case 'wish-withdraw': withdrawWish(id); break;
+      case 'wish-approve': approveWish(id); break;
+      case 'wish-reject': openRejectSheet(id); break;
+      case 'wish-reject-save': rejectWish(id); break;
+      case 'wish-apply': applyWish(id); break;
+      case 'wish-tab':
+        state.wishTab = type === 'archive' ? 'archive' : (type === 'nurse-history' ? 'nurse-history' : (type === 'mine' ? 'mine' : 'review'));
+        renderWish();
+        break;
+      case 'wish-toggle':
+        state.wishOpen[id] = !state.wishOpen[id];
+        renderWish();
+        break;
+      case 'wish-approve-all': approveAllWishes(id); break;
+      case 'wish-reject-all': openRejectAllSheet(id); break;
+      case 'wish-reject-all-save': rejectAllWishes(id); break;
+      case 'chat-del': askDeleteChat(id); break;
+      case 'chat-del-yes': deleteChat(id); break;
+      case 'chat-older': loadOlderChat(); break;
+      case 'chat-tab':
+        state.chatTab = type === 'dm' ? 'dm' : 'group';
+        state.dmWith = null;
+        state.chatMode = null;
+        if (state.dmMsgUnsub) { try { state.dmMsgUnsub(); } catch (e) { } state.dmMsgUnsub = null; }
+        renderChat();
+        break;
+      case 'dm-open': openDm(id); break;
+      case 'dm-back': closeDm(); break;
+      case 'dm-new': openDmPicker(); break;
+      case 'dm-pick': openDm(id); break;
+      case 'open-pen': closeSheet(); setView('pen'); break;
+      case 'open-notifs': openNotifs(); break;
+      case 'ics-open': openIcsSheet(); break;
+      case 'push-open': openPushSheet(); break;
+      case 'push-enable': enablePush(); break;
+      case 'cal-add': downloadIcs(); break;
+      case 'ics-download': downloadIcs(); break;
+      case 'ics-google': googleCalLink(); break;
+      case 'mark-all-read': markNotifsRead(); break;
+      case 'pen-new': openPenSheet(null, null); break;
+      case 'pen-edit': openPenSheet(id, null); break;
+      case 'pen-type': pickPenType(type); break;
+      case 'pen-save': savePen(); break;
+      case 'pen-cancel': askCancelPen(id); break;
+      case 'pen-cancel-yes': cancelPen(id); break;
+      case 'remove-photo': removePhoto(); break;
+      case 'go-wish': closeSheet(); setView('wish'); break;
+    }
+  });
+
+  $$('.tab').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      setView(btn.getAttribute('data-tab'));
+    });
+  });
+
+  /* المزيد: خمسة عناصر داخل ورقة واحدة */
+  (function () {
+    var mb = $('#moreBtn'), mp = $('#morePanel');
+    if (!mb || !mp) return;
+    function closeMore() { mp.hidden = true; mb.setAttribute('aria-expanded', 'false'); }
+    mb.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var open = mp.hidden;
+      mp.hidden = !open;
+      mb.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    mp.addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('[data-tab]') : null;
+      if (b) closeMore();
+    });
+    document.addEventListener('click', function (e) {
+      if (mp.hidden) return;
+      if (mp.contains(e.target) || mb.contains(e.target)) return;
+      closeMore();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !mp.hidden) closeMore();
+    });
+    window.__moreActive = function (v) {
+      mb.classList.toggle('is-active', ['calendar', 'wish', 'dept', 'staff', 'admin'].indexOf(v) >= 0);
+    };
+  })();
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !$('#sheetRoot').hidden) closeSheet();
+  });
+  /* ---------- التشغيل ---------- */
+  function render() {
+    if (!state.me) return;
+
+    $$('.tab').forEach(function (b) {
+      var tabName = b.getAttribute('data-tab');
+      var ok = true;
+      if (tabName === 'admin') ok = state.role === 'head';
+      else if (tabName === 'staff') ok = state.role === 'head' || state.role === 'supervisor';
+      b.hidden = !ok;
+    });
+
+    renderHeader();
+    $$('.view').forEach(function (v) { v.hidden = true; });
+    var view = $('#view-' + state.view);
+    if (view) view.hidden = false;
+
+    if (state.view === 'home') renderHome();
+    if (state.view === 'calendar') renderCalendar();
+    if (state.view === 'dist') loadDist();
+    else if (state.view === 'dept') renderDept();
+    else if (state.view === 'staff') renderStaff();
+    else if (state.view === 'admin') renderAdmin();
+    else if (state.view === 'swap') renderSwap();
+    else if (state.view === 'dist') { renderDist(); }
+    else if (state.view === 'wish') renderWish();
+    else if (state.view === 'chat') renderChat();
+    else if (state.view === 'pen') renderPen();
+
+    $$('.tab').forEach(function (b) {
+      var on = b.getAttribute('data-tab') === state.view;
+      b.classList.toggle('is-active', on);
+      if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
+    if (window.__moreActive) window.__moreActive(state.view);
+  }
+
+  /* ---------- التنبيهات ---------- */
+  function notifTime(ts) {
+    var d = ts && ts.toDate ? ts.toDate() : (ts ? new Date(ts) : null);
+    if (!d || isNaN(d.getTime())) return 'الآن';
+    var k = H.keyOf(d);
+    var t = H.pad(d.getHours()) + ':' + H.pad(d.getMinutes());
+    if (k === todayKey()) return t;
+    return d.getDate() + '/' + (d.getMonth() + 1) + ' · ' + t;
+  }
+  function notifIcon(type) {
+    return { shift: '📅', swap: '🔄', swap_answer: '✅', wish: '💭', wish_answer: '📝',
+             penalty: '⚠️', dm: '✉️', lock: '🔒', chat: '💬' }[type] || '🔔';
+  }
+  function notifyUser(toUid, type, text, ref) {
+    if (!toUid || toUid === state.uid) return;
+    var me = nurseById(state.me);
+    db.collection(NOTIFS).add({
+      toUid: toUid, type: type, text: String(text || '').slice(0, 160), ref: ref || '',
+      fromUid: state.uid, fromName: (me && me.name) || '', read: false, createdAt: nowTs()
+    }).catch(function (e) { if (window.console) console.error(e); });
+  }
+  function notifyReviewers(type, text, ref) {
+    (D.SUPERVISORS || []).forEach(function (n) { if (n.uid) notifyUser(n.uid, type, text, ref); });
+    if (D.HEAD && D.HEAD.uid) notifyUser(D.HEAD.uid, type, text, ref);
+  }
+  function subscribeNotifs() {
+    if (state.notifUnsub) { try { state.notifUnsub(); } catch (e) { } }
+    state.notifUnsub = db.collection(NOTIFS).where('toUid', '==', state.uid).limit(200)
+      .onSnapshot(function (snap) {
+        var out = [];
+        snap.forEach(function (d) { var v = d.data(); v.id = d.id; out.push(v); });
+        out.sort(function (a, b) {
+          return ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0);
+        });
+        state.notifs = out;
+        state.notifUnread = out.filter(function (n) { return !n.read; }).length;
+        renderHeader();
+        if ($('#notifList')) paintNotifs();
+      }, function (e) { if (window.console) console.error(e); });
+  }
+  function paintNotifs() {
+    var host = $('#notifList');
+    if (!host) return;
+    var list = state.notifs || [];
+    if (!list.length) { host.innerHTML = '<div class="empty-state">لا توجد تنبيهات بعد.</div>'; return; }
+    host.innerHTML = list.map(function (n) {
+      return '<div class="notif-row' + (n.read ? '' : ' unread') + '">' +
+        '<span class="notif-ico">' + notifIcon(n.type) + '</span>' +
+        '<span class="notif-tx"><span class="notif-text">' + esc(n.text) + '</span>' +
+        '<span class="notif-meta">' + esc(n.fromName || '') + ' · <span class="num">' + notifTime(n.createdAt) + '</span></span></span>' +
+        (n.read ? '' : '<span class="notif-dot"></span>') + '</div>';
+    }).join('');
+  }
+  /* ---------- تصدير الورديات إلى تقويم الهاتف ---------- */
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function icsStamp(k, hh, mm, addDays) {
+    var d = H.parseKey(k);
+    if (addDays) d.setDate(d.getDate() + addDays);
+    return d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + 'T' + pad2(hh) + pad2(mm) + '00';
+  }
+  function exportMonths() { return [D.MONTHS[0], D.MONTHS[1]]; }
+  function myShiftsForExport() {
+    var out = [];
+    exportMonths().forEach(function (mi) {
+      if (!mi) return;
+      var n = H.daysInMonth(mi.y, mi.m);
+      for (var d = 1; d <= n; d++) {
+        var k = H.key(mi.y, mi.m, d);
+        var t = myShiftOn(k, state.me);
+        if (t) out.push({ dateKey: k, type: t });
+      }
+    });
+    return out;
+  }
+  function icsFor(leadHours) {
+    var me = nurseById(state.me);
+    var lead = Math.max(0, Math.min(48, parseInt(leadHours, 10) || 2));
+    var lines = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Nurse Rota//Rota//AR','CALSCALE:GREGORIAN','METHOD:PUBLISH',
+      'X-WR-CALNAME:ورديات ' + (me.name || ''),'X-WR-TIMEZONE:Africa/Cairo',
+      'BEGIN:VTIMEZONE','TZID:Africa/Cairo',
+      'BEGIN:STANDARD','DTSTART:19701030T000000','TZOFFSETFROM:+0300','TZOFFSETTO:+0200','TZNAME:EET','RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1TH','END:STANDARD',
+      'BEGIN:DAYLIGHT','DTSTART:19700424T000000','TZOFFSETFROM:+0200','TZOFFSETTO:+0300','TZNAME:EEST','RRULE:FREQ=YEARLY;BYMONTH=4;BYDAY=-1FR','END:DAYLIGHT',
+      'END:VTIMEZONE'];
+    myShiftsForExport().forEach(function (s) {
+      var sh = SH[s.type];
+      var start = icsStamp(s.dateKey, parseInt(sh.start.slice(0, 2), 10), 0, 0);
+      var end = icsStamp(s.dateKey, parseInt(sh.end.slice(0, 2), 10), 0, sh.overnight ? 1 : 0);
+      lines.push('BEGIN:VEVENT',
+        'UID:' + state.me + '-' + s.dateKey + '-' + s.type + '@nurse-rota-eg',
+        'DTSTAMP:' + icsStamp(todayKey(), 12, 0, 0) + 'Z',
+        'DTSTART;TZID=Africa/Cairo:' + start,
+        'DTEND;TZID=Africa/Cairo:' + end,
+        'SUMMARY:' + (s.type === 'day' ? 'وردية نهارية' : 'وردية ليلية'),
+        'DESCRIPTION:توزيع الورديات - ' + (D.DEPT || ''),
+        'LOCATION:' + (D.DEPT || ''),
+        'TRANSP:OPAQUE',
+        'BEGIN:VALARM','ACTION:DISPLAY',
+        'DESCRIPTION:' + (s.type === 'day' ? 'ورديتك النهارية بعد ' : 'ورديتك الليلية بعد ') + lead + ' ساعة',
+        'TRIGGER:-PT' + lead + 'H','END:VALARM','END:VEVENT');
+    });
+    lines.push('END:VCALENDAR');
+    return lines.join('\r\n');
+  }
+  function downloadIcs() {
+    var leadEl = $('#icsLead') || document.getElementById('calLeadInline');
+    var lead = leadEl ? leadEl.value : '2';
+    try { localStorage.setItem('wd_callead', lead); } catch (e) {}
+    var text = icsFor(lead);
+    try {
+      var blob = new Blob([text], { type: 'text/calendar;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'wardiyati-' + state.me + '.ics';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1500);
+      try { localStorage.setItem('wd_calstamp_' + state.me, calStampNow()); } catch (e) {}
+      toast('تم تجهيز ملف التقويم');
+    } catch (e) { if (window.console) console.error(e); toast('تعذّر إنشاء الملف'); }
+  }
+  function nextShift() {
+    var list = myShiftsForExport().filter(function (s) { return s.dateKey >= todayKey(); });
+    return list.length ? list[0] : null;
+  }
+  function googleCalLink() {
+    var s = nextShift();
+    if (!s) { toast('لا توجد وردية قادمة'); return; }
+    var sh = SH[s.type];
+    var start = icsStamp(s.dateKey, parseInt(sh.start.slice(0, 2), 10), 0, 0);
+    var end = icsStamp(s.dateKey, parseInt(sh.end.slice(0, 2), 10), 0, sh.overnight ? 1 : 0);
+    var toUtc = function (v) {
+      var y = +v.slice(0, 4), mo = +v.slice(4, 6) - 1, d = +v.slice(6, 8), h = +v.slice(9, 11);
+      var local = new Date(y, mo, d, h, 0, 0);
+      var utc = new Date(local.getTime() - local.getTimezoneOffset() * 60000);
+      return utc.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+    };
+    var url = 'https://calendar.google.com/calendar/render?action=TEMPLATE' +
+      '&text=' + encodeURIComponent(s.type === 'day' ? 'وردية نهارية' : 'وردية ليلية') +
+      '&dates=' + toUtc(start) + '/' + toUtc(end) +
+      '&details=' + encodeURIComponent(D.DEPT || '') +
+      '&location=' + encodeURIComponent(D.DEPT || '');
+    window.open(url, '_blank');
+  }
+
+  /* ---------- إشعارات الهاتف (OneSignal) ---------- */
+  function isIOSDevice() {
+    return /iP(hone|ad|od)/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+  function isStandaloneApp() {
+    return (window.navigator.standalone === true) ||
+      (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+  }
+  function pushSupported() {
+    return !!PUSH.appId && ('Notification' in window) && ('serviceWorker' in navigator) && ('PushManager' in window);
+  }
+  function pushStatusText() {
+    if (!PUSH.appId) return 'غير مفعّلة';
+    if (isIOSDevice() && !isStandaloneApp()) return 'على الآيفون: أضيفي الموقع إلى الشاشة الرئيسية أولاً';
+    if (!pushSupported()) return 'هذا المتصفح لا يدعم الإشعارات';
+    if (Notification.permission === 'granted') return 'مفعّلة على هذا الجهاز';
+    if (Notification.permission === 'denied') return 'مرفوضة من إعدادات المتصفح — الجرس يعمل';
+    return 'غير مفعّلة بعد';
+  }
+  function openPushSheet() {
+    var body;
+    if (isIOSDevice() && !isStandaloneApp()) {
+      body = '<p class="small" style="margin:0 0 10px">متصفح سفاري في تبويب عادي لا يستطيع طلب إذن الإشعارات على الآيفون. لتصل الإشعارات:</p>' +
+        '<ol class="small" style="margin:0 0 12px;padding-inline-start:18px;line-height:1.9">' +
+          '<li>افتحي الموقع في سفاري.</li>' +
+          '<li>اضغطي زر المشاركة (المربع مع السهم).</li>' +
+          '<li>اختاري «إضافة إلى الشاشة الرئيسية».</li>' +
+          '<li>افتحي «وردياتي» من الأيقونة على الشاشة الرئيسية.</li>' +
+          '<li>من حسابي ← إشعارات الهاتف، اضغطي «تفعيل الإشعارات».</li>' +
+        '</ol>' +
+        '<div class="small muted">يحتاج iOS 16.4 أو أحدث. وإلى أن تفعّليها، الجرس في الأعلى يعرض كل الإشعارات داخل التطبيق.</div>';
+    } else if (!pushSupported()) {
+      body = '<p class="small muted" style="margin:0">هذا المتصفح لا يدعم الإشعارات. الجرس في الأعلى يعرض كل الإشعارات داخل التطبيق.</p>';
+    } else if (Notification.permission === 'denied') {
+      body = '<p class="small muted" style="margin:0">الإشعارات مرفوضة لهذا الموقع من إعدادات المتصفح. يمكنك إعادة السماح من إعدادات الموقع في المتصفح، وإلى ذلك الحين الجرس يعمل.</p>';
+    } else if (Notification.permission === 'granted') {
+      body = '<p class="small muted" style="margin:0">الإشعارات مفعّلة على هذا الجهاز.</p>';
+    } else {
+      body = '<p class="small" style="margin:0 0 12px">لتصل الإشعارات إلى هذا الجهاز حتى والتطبيق مغلق، اضغطي الزر ثم اسمحي بالإشعارات.</p>' +
+        '<button type="button" class="btn btn-primary btn-block" data-action="push-enable">تفعيل الإشعارات</button>';
+    }
+    openSheet(sheetHead('إشعارات الهاتف', pushStatusText()) + body);
+  }
+  function loadOneSignal(cb) {
+    if (window.OneSignal) { cb(window.OneSignal); return; }
+    window.OneSignalDeferred = window.OneSignalDeferred || [];
+    window.OneSignalDeferred.push(function (OneSignal) { cb(OneSignal); });
+    if (!window.__osScript) {
+      var sc = document.createElement('script');
+      sc.src = 'https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js';
+      sc.defer = true;
+      document.head.appendChild(sc);
+      window.__osScript = true;
+    }
+  }
+  function savePushId(id) {
+    if (!id || !state.uid) return;
+    db.collection('users').doc(state.uid).update({ pushId: id }).catch(function (e) {
+      if (window.console) console.error(e);
+    });
+  }
+  function enablePush() {
+    if (!pushSupported()) { toast('الإشعارات غير مدعومة على هذا المتصفح'); return; }
+    loadOneSignal(function (OneSignal) {
+      OneSignal.init({
+        appId: PUSH.appId,
+        serviceWorkerPath: '/OneSignalSDKWorker.js',
+        notifyButton: { enable: false },
+        allowLocalhostAsSecureOrigin: true
+      }).then(function () {
+        return OneSignal.Notifications.requestPermission();
+      }).then(function (granted) {
+        closeSheet();
+        if (!granted) { toast('لم يُسمح بالإشعارات — الجرس يعمل'); return; }
+        var id = OneSignal.User && OneSignal.User.PushSubscription && OneSignal.User.PushSubscription.id;
+        savePushId(id);
+        toast('تم تفعيل الإشعارات');
+        render();
+      }).catch(function (e) {
+        if (window.console) console.error(e);
+        toast('تعذّر تفعيل الإشعارات');
+      });
+    });
+  }
+
+  function openIcsSheet() {
+    var count = myShiftsForExport().length;
+    openSheet(sheetHead('تقويم هاتفي', count ? (count + ' وردية في هذا الشهر والقادم') : 'لا ورديات في هذا الشهر والقادم') +
+      '<p class="small muted" style="margin:0 0 10px">ملف واحد يُضاف إلى تقويم هاتفك ويُنبّهك قبل كل وردية. عند تغيير أي وردية نزّلي الملف مرة أخرى، وسيُحدّث نفس الورديات بدل أن يكرّرها.</p>' +
+      '<label class="gate-lbl">وقت التنبيه قبل الوردية</label>' +
+      '<select class="gate-in" id="icsLead">' +
+        '<option value="1">ساعة واحدة</option>' +
+        '<option value="2" selected>ساعتان</option>' +
+        '<option value="4">4 ساعات</option>' +
+        '<option value="12">12 ساعة</option>' +
+        '<option value="24">24 ساعة</option>' +
+      '</select>' +
+      '<button type="button" class="btn btn-primary btn-block" style="margin-top:10px" data-action="ics-download">تنزيل ملف الورديات (.ics)</button>' +
+      '<button type="button" class="btn btn-ghost btn-block" style="margin-top:8px" data-action="ics-google">إضافة الوردية القادمة إلى Google Calendar</button>');
+  }
+
+  function openNotifs() {
+    openSheet(sheetHead('التنبيهات', state.notifUnread ? (state.notifUnread + ' غير مقروء') : 'كلها مقروءة') +
+      '<div id="notifList" class="notif-list"></div>' +
+      '<button type="button" class="btn btn-ghost btn-block" style="margin-top:10px" data-action="mark-all-read">تعليم الكل كمقروء</button>');
+    paintNotifs();
+    markNotifsRead();
+  }
+  function markNotifsRead() {
+    var unread = (state.notifs || []).filter(function (n) { return !n.read; });
+    if (!unread.length) return;
+    var batch = db.batch();
+    unread.forEach(function (n) { batch.update(db.collection(NOTIFS).doc(n.id), { read: true }); });
+    batch.commit().catch(function (e) { if (window.console) console.error(e); });
+  }
+
+  /* ---------- المحادثة ---------- */
+  function myMonthWish() {
+    var mk = monthKeyOf(monthInfo());
+    var mine = (state.wishes || []).filter(function (w) {
+      return w.nurseId === state.me && w.month === mk && w.status !== 'withdrawn';
+    });
+    return mine.length ? mine[mine.length - 1] : null;
+  }
+  function myWishText() {
+    var w = myMonthWish();
+    if (!w) return 'لم تحددي بعد';
+    return wishLabel(w.type) + ' · ' + fmtShort(w.dateKey);
+  }
+
+  function chatStamp(ts) { return ts && ts.toDate ? ts.toDate() : (ts ? new Date(ts) : null); }
+  function chatTime(ts) {
+    var d = chatStamp(ts);
+    if (!d) return 'الآن';
+    return H.pad(d.getHours()) + ':' + H.pad(d.getMinutes());
+  }
+  function chatDayLabel(ts) {
+    var d = chatStamp(ts);
+    if (!d) return '';
+    var k = H.keyOf(d);
+    if (k === todayKey()) return 'اليوم';
+    var y = new Date(); y.setDate(y.getDate() - 1);
+    if (k === H.keyOf(y)) return 'أمس';
+    return DOW[d.getDay()] + ' ' + d.getDate() + ' ' + MONTH_NAMES[d.getMonth()];
+  }
+  function chatRoleBadge(role) {
+    if (role === 'head') return '<span class="msg-badge">رئيسة التمريض</span>';
+    if (role === 'supervisor') return '<span class="msg-badge">مشرفة</span>';
+    return '';
+  }
+  function chatCanDelete(m) {
+    return state.role === 'head' || state.role === 'supervisor' || m.uid === state.uid;
+  }
+
+  var SEND_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H5"/><path d="M11 6l-6 6 6 6"/></svg>';
+
+  function roleLabelOf(n) {
+    if (!n) return '';
+    if (n.role === 'head') return 'رئيسة التمريض';
+    if (n.role === 'supervisor') return 'مشرفة';
+    return n.job || 'تمريض';
+  }
+  function dmConvId(a, b) { return [String(a), String(b)].sort().join('__'); }
+  function dmUnreadTotal() {
+    var t = 0;
+    Object.keys(state.dmUnread || {}).forEach(function (k) { t += state.dmUnread[k] || 0; });
+    return t;
+  }
+  function otherOf(conv) {
+    var ids = conv.memberIds || [];
+    return ids[0] === state.me ? ids[1] : ids[0];
+  }
+
+  function chatSwitchHTML(active) {
+    var un = dmUnreadTotal();
+    return '<div class="seg">' +
+      '<button type="button" class="seg-btn' + (active === 'group' ? ' on' : '') + '" data-action="chat-tab" data-type="group">القسم</button>' +
+      '<button type="button" class="seg-btn' + (active === 'dm' ? ' on' : '') + '" data-action="chat-tab" data-type="dm">الخاصة' +
+        (un ? '<span class="seg-badge num">' + un + '</span>' : '') + '</button>' +
+      '</div>';
+  }
+
+  function composerHTML(prefix) {
+    return '<form class="chat-compose" id="' + prefix + 'Form">' +
+      '<textarea id="' + prefix + 'Text" rows="1" maxlength="1000" placeholder="اكتبي رسالة…" aria-label="رسالة"></textarea>' +
+      '<button class="chat-send" type="submit" id="' + prefix + 'Send" aria-label="إرسال">' + SEND_ICON + '</button>' +
+      '</form>';
+  }
+
+  function wireComposer(prefix, send) {
+    var form = $('#' + prefix + 'Form'), ta = $('#' + prefix + 'Text');
+    if (!form || !ta) return;
+    form.addEventListener('submit', function (ev) { ev.preventDefault(); send(); });
+    ta.addEventListener('input', function () {
+      this.style.height = 'auto';
+      this.style.height = Math.min(120, this.scrollHeight) + 'px';
+    });
+    ta.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); send(); }
+    });
+  }
+
+  function renderChat() {
+    var host = $('#view-chat');
+    if (!host) return;
+    var mode = state.dmWith ? 'thread' : (state.chatTab === 'dm' ? 'dm' : 'group');
+    if (state.chatMode === mode && !$('#chatList') && !$('#dmList') && !$('#threadList')) state.chatMode = null;
+    if (state.chatMode !== mode) { state.chatMode = mode; buildChat(host, mode); }
+    if (mode === 'group') paintChat();
+    else if (mode === 'dm') paintDmList();
+    else paintThread();
+  }
+
+  function buildChat(host, mode) {
+    if (mode === 'group') {
+      host.innerHTML = '<div class="chat-wrap">' +
+        '<div class="card card-tight chat-head">' +
+          '<div class="chat-bar"><h2>المحادثة</h2><span class="small muted num" id="chatCount"></span></div>' +
+          chatSwitchHTML('group') +
+          '<div class="small muted" style="margin-top:6px">مساحة القسم للتبديلات والأسئلة بين الزملاء.</div>' +
+        '</div>' +
+        '<div class="chat-list" id="chatList"></div>' +
+        composerHTML('chat') +
+      '</div>';
+      wireComposer('chat', sendChat);
+      $('#chatList').addEventListener('scroll', function () {
+        if (this.scrollTop < 40) loadOlderChat();
+      });
+      return;
+    }
+    if (mode === 'dm') {
+      host.innerHTML = '<div class="chat-wrap">' +
+        '<div class="card card-tight chat-head">' +
+          '<div class="chat-bar"><h2>الرسائل الخاصة</h2>' +
+            '<button type="button" class="btn btn-ghost" style="min-height:34px;padding:0 12px;font-size:12px" data-action="dm-new">رسالة جديدة</button>' +
+          '</div>' +
+          chatSwitchHTML('dm') +
+          '<div class="small muted" style="margin-top:6px">لا يقرأ هذه المحادثات غير طرفيها.</div>' +
+        '</div>' +
+        '<div class="dm-list" id="dmList"></div>' +
+      '</div>';
+      return;
+    }
+    var n = nurseById(state.dmWith.nurseId);
+    host.innerHTML = '<div class="chat-wrap">' +
+      '<div class="card card-tight chat-head">' +
+        '<div class="chat-bar">' +
+          '<button type="button" class="btn btn-ghost" style="min-height:34px;padding:0 12px;font-size:12px" data-action="dm-back">‹ رجوع</button>' +
+          '<span class="small muted">🔒 خاصة بينكما فقط</span>' +
+        '</div>' +
+        '<div class="thread-head">' + avatarHTML(n.id, 'msg-av') +
+          '<div class="msg-body"><div class="acct-name">' + esc(n.name) + '</div>' +
+          '<div class="acct-role">' + esc(roleLabelOf(n)) + '</div></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="chat-list" id="threadList"></div>' +
+      composerHTML('dm') +
+    '</div>';
+    wireComposer('dm', sendDm);
+  }
+
+  function paintThread() {
+    var list = $('#threadList');
+    if (!list) return;
+    var msgs = (state.dmMsgs || []).slice().sort(function (a, b) {
+      return ((a.createdAt && a.createdAt.seconds) || 0) - ((b.createdAt && b.createdAt.seconds) || 0);
+    });
+    var prevH = list.scrollHeight, prevTop = list.scrollTop;
+    var nearBottom = prevH - prevTop - list.clientHeight < 90;
+    var html = '', lastDay = '';
+    msgs.forEach(function (m) {
+      var day = chatDayLabel(m.createdAt);
+      if (day && day !== lastDay) {
+        lastDay = day;
+        html += '<div class="day-div"><span>' + esc(day) + '</span></div>';
+      }
+      var mine = m.uid === state.uid;
+      html += '<div class="msg' + (mine ? ' mine' : '') + '">' +
+        avatarHTML(m.nurseId, 'msg-av') +
+        '<div class="msg-body">' +
+          '<div class="msg-top">' +
+            '<span class="msg-name">' + esc(mine ? 'أنت' : (m.name || 'زميلة')) + '</span>' +
+            '<span class="msg-time num">' + chatTime(m.createdAt) + '</span>' +
+          '</div>' +
+          '<div class="msg-text">' + esc(m.text) + '</div>' +
+        '</div>' +
+      '</div>';
+    });
+    if (!msgs.length) html = '<div class="empty-state">لا رسائل بعد — اكتبي أول رسالة.</div>';
+    list.innerHTML = html;
+    if (nearBottom) list.scrollTop = list.scrollHeight;
+    else list.scrollTop = prevTop + (list.scrollHeight - prevH);
+  }
+
+  function paintDmList() {
+    var host = $('#dmList');
+    if (!host) return;
+    var list = state.dms || [];
+    if (!list.length) {
+      host.innerHTML = '<div class="empty-state">لا توجد محادثات خاصة بعد. اضغطي «رسالة جديدة» لبدء واحدة.</div>';
+      return;
+    }
+    host.innerHTML = list.map(function (c) {
+      var other = otherOf(c);
+      var n = nurseById(other);
+      var un = state.dmUnread[c.id] || 0;
+      return '<button type="button" class="dm-row" data-action="dm-open" data-id="' + esc(other) + '">' +
+        avatarHTML(other, 'msg-av') +
+        '<span class="dm-tx"><span class="dm-n">' + esc(n.name) + '</span>' +
+        '<span class="dm-last">' + esc(c.lastText || 'لا رسائل') + '</span></span>' +
+        '<span class="dm-meta">' + (c.lastAt ? '<span class="num">' + chatTime(c.lastAt) + '</span>' : '') +
+        (un ? '<span class="dm-un num">' + un + '</span>' : '') + '</span>' +
+        '</button>';
+    }).join('');
+  }
+
+  function subscribeDms() {
+    if (state.dmUnsub) { try { state.dmUnsub(); } catch (e) { } }
+    state.dmUnsub = db.collection('dms').where('members', 'array-contains', state.uid)
+      .onSnapshot(function (snap) {
+        var out = [];
+        snap.forEach(function (doc) { var v = doc.data(); v.id = doc.id; out.push(v); });
+        out.sort(function (a, b) {
+          return ((b.lastAt && b.lastAt.seconds) || 0) - ((a.lastAt && a.lastAt.seconds) || 0);
+        });
+        state.dms = out;
+        out.forEach(function (c) {
+          if (state.dmReads[c.id] === undefined) {
+            db.collection('dms').doc(c.id).collection('reads').doc(state.uid).get().then(function (s) {
+              state.dmReads[c.id] = (s.exists && s.data().at && s.data().at.toMillis) ? s.data().at.toMillis() : 0;
+              refreshUnread(c);
+            }).catch(function () { state.dmReads[c.id] = 0; refreshUnread(c); });
+          } else {
+            refreshUnread(c);
+          }
+        });
+        if (state.chatMode === 'dm' || state.chatMode === 'thread') paintDmList();
+        else if (state.view !== 'chat') renderHeader();
+      }, function (e) { if (window.console) console.error(e); });
+  }
+
+  function refreshUnread(conv) {
+    var readAt = state.dmReads[conv.id] || 0;
+    var lastMillis = (conv.lastAt && conv.lastAt.seconds) ? conv.lastAt.seconds * 1000 : 0;
+    if (!lastMillis || conv.lastUid === state.uid || lastMillis <= readAt) {
+      state.dmUnread[conv.id] = 0;
+      if (state.chatMode === 'dm') paintDmList();
+      if (state.view !== 'chat') renderHeader();
+      return;
+    }
+    db.collection('dms').doc(conv.id).collection('msgs')
+      .where('createdAt', '>', new Date(readAt)).limit(50).get()
+      .then(function (q) {
+        var c = 0;
+        q.forEach(function (d) { if (d.data().uid !== state.uid) c++; });
+        state.dmUnread[conv.id] = c;
+        if (state.chatMode === 'dm') paintDmList();
+        if (state.view !== 'chat') renderHeader();
+      }).catch(function (e) { if (window.console) console.error(e); });
+  }
+
+  function threadRef() {
+    return db.collection('dms').doc(dmConvId(state.uid, state.dmWith.uid));
+  }
+
+  function openDm(nurseId) {
+    var n = nurseById(nurseId);
+    if (!n || !n.uid) { toast('هذا الحساب غير جاهز للمراسلة'); return; }
+    state.dmWith = { nurseId: nurseId, uid: n.uid };
+    state.chatMode = null;
+    closeSheet();
+    subscribeThread();
+    renderChat();
+    window.scrollTo(0, 0);
+  }
+
+  function closeDm() {
+    state.dmWith = null;
+    state.chatTab = 'dm';
+    state.chatMode = null;
+    if (state.dmMsgUnsub) { try { state.dmMsgUnsub(); } catch (e) { } state.dmMsgUnsub = null; }
+    state.dmMsgs = [];
+    renderChat();
+    window.scrollTo(0, 0);
+  }
+
+  function subscribeThread() {
+    if (state.dmMsgUnsub) { try { state.dmMsgUnsub(); } catch (e) { } }
+    state.dmMsgs = [];
+    state.dmMsgUnsub = threadRef().collection('msgs').orderBy('createdAt', 'desc').limit(60)
+      .onSnapshot(function (snap) {
+        var out = [];
+        snap.forEach(function (d) { var v = d.data(); v.id = d.id; out.push(v); });
+        state.dmMsgs = out;
+        if (state.chatMode === 'thread') paintThread();
+      }, function (e) { if (window.console) console.error(e); });
+    markDmRead();
+  }
+
+  function markDmRead() {
+    if (!state.dmWith) return;
+    var id = dmConvId(state.uid, state.dmWith.uid);
+    var known = (state.dms || []).some(function (c) { return c.id === id; });
+    if (!known) return;
+    db.collection('dms').doc(id).collection('reads').doc(state.uid)
+      .set({ at: nowTs() }, { merge: true }).then(function () {
+        state.dmReads[id] = Date.now();
+        state.dmUnread[id] = 0;
+        if (state.chatMode === 'dm') paintDmList();
+        if (state.view !== 'chat') renderHeader();
+      }).catch(function (e) { if (window.console) console.error(e); });
+  }
+
+  function sendDm() {
+    var ta = $('#dmText');
+    if (!ta || !state.dmWith) return;
+    var text = String(ta.value || '').trim();
+    if (!text) return;
+    if (text.length > 1000) text = text.slice(0, 1000);
+    var btn = $('#dmSend');
+    if (btn) btn.disabled = true;
+    var me = nurseById(state.me), other = state.dmWith;
+    var ref = threadRef();
+    var members = [state.uid, other.uid].sort();
+    var msg = {
+      text: text, uid: state.uid, nurseId: state.me, name: me.name || '',
+      members: members, createdAt: nowTs()
+    };
+    var known = (state.dms || []).some(function (c) { return c.id === dmConvId(state.uid, other.uid); });
+    Promise.resolve(known ? null : ref.set({
+      members: members,
+      memberIds: [state.me, other.nurseId].sort(),
+      createdAt: nowTs()
+    }).catch(function () { return null; })).then(function () {
+      return ref.collection('msgs').add(msg);
+    }).then(function () {
+      return ref.update({
+        lastText: text.slice(0, 140),
+        lastAt: nowTs(),
+        lastUid: state.uid,
+        lastName: me.name || ''
+      });
+    }).then(function () {
+      if (btn) btn.disabled = false;
+      ta.value = '';
+      ta.style.height = 'auto';
+      notifyUser(other.uid, 'dm', 'رسالة خاصة من ' + (me.name || '').split(' ')[0], '');
+      var l = $('#threadList');
+      if (l) l.scrollTop = l.scrollHeight;
+      markDmRead();
+    }).catch(function (e) {
+      if (window.console) console.error(e);
+      if (btn) btn.disabled = false;
+      toast('تعذّر إرسال الرسالة');
+    });
+  }
+
+  function openDmPicker() {
+    var q = '';
+    var people = (D.STAFF || []).concat(D.SUPERVISORS || []).concat([D.HEAD]).filter(function (n) {
+      return n && n.id !== state.me && n.uid;
+    });
+    function rows() {
+      var needle = q.trim();
+      var list = people.filter(function (n) {
+        return !needle || n.name.indexOf(needle) !== -1 || String(n.code || '').indexOf(needle) !== -1;
+      }).slice(0, 60);
+      if (!list.length) return '<div class="empty-state">لا نتائج</div>';
+      return list.map(function (n) {
+        return '<button type="button" class="id-item sel" style="cursor:pointer" data-action="dm-pick" data-id="' + esc(n.id) + '">' +
+          avatarHTML(n.id, 'id-av') +
+          '<span class="id-tx"><span class="id-n">' + esc(n.name) + '</span>' +
+          '<span class="id-r">' + esc(roleLabelOf(n)) + ' · <span class="num">' + esc(n.code || n.id) + '</span></span></span>' +
+          '</button>';
+      }).join('');
+    }
+    openSheet(sheetHead('رسالة خاصة', 'اختاري زميلة لبدء محادثة خاصة') +
+      '<input class="gate-in" id="dmPickQ" type="text" placeholder="ابحثي بالاسم أو الكود" style="margin-bottom:10px">' +
+      '<div id="dmPickList">' + rows() + '</div>');
+    var inp = $('#dmPickQ');
+    if (inp) inp.addEventListener('input', function () {
+      q = this.value || '';
+      var l = $('#dmPickList');
+      if (l) l.innerHTML = rows();
+    });
+  }
+
+  function paintChat() {
+    var list = $('#chatList');
+    if (!list) return;
+    var msgs = state.chat.slice().sort(function (a, b) {
+      return ((a.createdAt && a.createdAt.seconds) || 0) - ((b.createdAt && b.createdAt.seconds) || 0);
+    });
+    var prevH = list.scrollHeight, prevTop = list.scrollTop;
+    var nearBottom = prevH - prevTop - list.clientHeight < 90;
+    var html = '';
+    if (msgs.length >= state.chatLimit) {
+      html += '<button type="button" class="chat-more" data-action="chat-older">تحميل رسائل أقدم</button>';
+    }
+    var lastDay = '';
+    msgs.forEach(function (m) {
+      var day = chatDayLabel(m.createdAt);
+      if (day && day !== lastDay) {
+        lastDay = day;
+        html += '<div class="day-div"><span>' + esc(day) + '</span></div>';
+      }
+      var mine = m.uid === state.uid;
+      html += '<div class="msg' + (mine ? ' mine' : '') + '">' +
+        avatarHTML(m.nurseId, 'msg-av') +
+        '<div class="msg-body">' +
+          '<div class="msg-top">' +
+            '<span class="msg-name">' + esc(mine ? 'أنت' : (m.name || 'زميلة')) + '</span>' +
+            chatRoleBadge(m.role) +
+            '<span class="msg-time num">' + chatTime(m.createdAt) + '</span>' +
+            (chatCanDelete(m) ? '<button type="button" class="msg-del" data-action="chat-del" data-id="' + m.id + '" aria-label="حذف الرسالة">✕</button>' : '') +
+          '</div>' +
+          '<div class="msg-text">' + esc(m.text) + '</div>' +
+        '</div>' +
+      '</div>';
+    });
+    if (!msgs.length) html = '<div class="empty-state">لا توجد رسائل بعد. اكتبي أول رسالة لأهل القسم.</div>';
+    list.innerHTML = html;
+    var cc = $('#chatCount');
+    if (cc) cc.textContent = msgs.length ? (msgs.length + ' رسالة') : '';
+    if (nearBottom) list.scrollTop = list.scrollHeight;
+    else list.scrollTop = prevTop + (list.scrollHeight - prevH);
+  }
+
+  function sendChat() {
+    var ta = $('#chatText');
+    if (!ta) return;
+    var text = String(ta.value || '').trim();
+    if (!text) return;
+    if (text.length > 1000) text = text.slice(0, 1000);
+    var btn = $('#chatSend');
+    if (btn) btn.disabled = true;
+    var me = nurseById(state.me);
+    db.collection(CHAT).add({
+      text: text,
+      uid: state.uid,
+      nurseId: state.me,
+      name: me.name || '',
+      role: state.role,
+      createdAt: nowTs()
+    }).then(function () {
+      if (btn) btn.disabled = false;
+      ta.value = '';
+      ta.style.height = 'auto';
+      var l = $('#chatList');
+      if (l) l.scrollTop = l.scrollHeight;
+    }).catch(function (e) {
+      if (window.console) console.error(e);
+      if (btn) btn.disabled = false;
+      toast('تعذّر إرسال الرسالة — تحقّقي من الاتصال');
+    });
+  }
+
+  function askDeleteChat(id) {
+    var m = state.chat.filter(function (x) { return x.id === id; })[0];
+    if (!m) return;
+    openSheet(sheetHead('حذف الرسالة', 'لا يمكن التراجع بعد الحذف') +
+      '<div class="note" style="margin-bottom:10px">' + esc(String(m.text || '').slice(0, 240)) + '</div>' +
+      '<div class="small muted" style="margin-bottom:10px">' + esc(m.name || '') + ' · <span class="num">' + chatTime(m.createdAt) + '</span></div>' +
+      '<button type="button" class="btn btn-danger btn-block" data-action="chat-del-yes" data-id="' + id + '">حذف الرسالة</button>' +
+      '<button type="button" class="btn btn-ghost btn-block" style="margin-top:8px" data-action="close-sheet">إلغاء</button>');
+  }
+
+  function deleteChat(id) {
+    db.collection(CHAT).doc(id).delete().then(function () {
+      closeSheet();
+      toast('تم حذف الرسالة');
+    }).catch(function (e) {
+      if (window.console) console.error(e);
+      closeSheet();
+      toast('الحذف لرئيسة التمريض والمشرفات فقط');
+    });
+  }
+
+  function loadOlderChat() {
+    if (state.chat.length < state.chatLimit) return;
+    if (state.chatLimit >= 300) return;
+    state.chatLimit += 20;
+    subscribeChat();
+  }
+
+  function subscribeChat() {
+    if (state.chatUnsub) { try { state.chatUnsub(); } catch (e) { } }
+    state.chatUnsub = db.collection(CHAT).orderBy('createdAt', 'desc').limit(state.chatLimit)
+      .onSnapshot(function (snap) {
+        var out = [];
+        snap.forEach(function (doc) { var v = doc.data(); v.id = doc.id; out.push(v); });
+        var topId = out.length ? out[0].id : null;
+        if (state.chatTopId && topId && topId !== state.chatTopId && state.view !== 'chat') {
+          state.chatUnread += 1;
+        }
+        state.chatTopId = topId;
+        state.chatSeen = out.length;
+        state.chat = out;
+        if (state.view === 'chat') paintChat(); else renderHeader();
+      }, function (e) { if (window.console) console.error(e); });
+  }
+
+  /* ---------- الجزاءات ---------- */
+  var PEN_TYPES = {
+    note: { label: 'لفت نظر', cls: 'p-note' },
+    warning: { label: 'إنذار', cls: 'p-warn' },
+    deduction: { label: 'خصم', cls: 'p-ded' }
+  };
+  function penLabel(t) { return (PEN_TYPES[t] || {}).label || t; }
+  function penMonthKey(p) { return String(p.dateKey || '').slice(0, 7); }
+  function penIsReviewer() { return state.role === 'head' || state.role === 'supervisor'; }
+  function penCountFor(nurseId) {
+    return (state.penalties || []).filter(function (p) {
+      return p.nurseId === nurseId && p.status !== 'cancelled';
+    }).length;
+  }
+  function penDate(ts) {
+    var d = ts && ts.toDate ? ts.toDate() : (ts ? new Date(ts) : null);
+    if (!d || isNaN(d.getTime())) return '';
+    return d.getDate() + '/' + (d.getMonth() + 1) + '/' + d.getFullYear();
+  }
+  function penErr(msg) {
+    var el = $('#penErr');
+    if (!el) { toast(msg); return; }
+    el.textContent = msg || '';
+    el.hidden = !msg;
+  }
+
+  function subscribePenalties() {
+    if (state.penUnsub) { try { state.penUnsub(); } catch (e) { } }
+    var q = penIsReviewer()
+      ? db.collection('penalties').orderBy('createdAt', 'desc').limit(500)
+      : db.collection('penalties').where('nurseId', '==', state.me).limit(200);
+    state.penUnsub = q.onSnapshot(function (snap) {
+      var out = [];
+      snap.forEach(function (d) { var v = d.data(); v.id = d.id; out.push(v); });
+      out.sort(function (a, b) {
+        if (a.dateKey !== b.dateKey) return a.dateKey < b.dateKey ? 1 : -1;
+        return ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0);
+      });
+      state.penalties = out;
+      if (state.view === 'pen') paintPenList();
+      if (state.view === 'staff') renderStaff();
+    }, function (e) { if (window.console) console.error(e); });
+  }
+
+  function renderPen() {
+    var host = $('#view-pen');
+    if (!host) return;
+    var reviewer = penIsReviewer();
+    if (!state.penBuilt) {
+      state.penBuilt = true;
+      host.innerHTML = '<div class="card card-tight" style="margin-bottom:10px">' +
+        '<div class="chat-bar"><h2>' + (reviewer ? 'الجزاءات' : 'جزاءاتي') + '</h2>' +
+        (reviewer ? '<button type="button" class="btn btn-primary" style="min-height:34px;padding:0 12px;font-size:12px" data-action="pen-new">تسجيل جزاء</button>' : '') +
+        '</div>' +
+        '<div class="small muted" style="margin-top:4px">' +
+          (reviewer ? 'كل جزاء يُسجَّل باسم من سجّله ووقته، ويبقى في السجل حتى بعد إلغائه.' : 'الجزاءات المسجّلة عليك فقط.') +
+        '</div>' +
+        '<div id="penStats" class="pen-stats"></div>' +
+        (reviewer ? '<div class="pen-filters">' +
+          '<input class="f-in" id="penQ" type="search" placeholder="ابحثي باسم الممرضة أو الكود" value="' + esc(state.penQ || '') + '">' +
+          '<input class="f-in" id="penMonth" type="month" value="' + esc(state.penMonth || '') + '">' +
+        '</div>' : '') +
+        '</div>' +
+        '<div id="penList" class="pen-list"></div>';
+      var qi = $('#penQ'), mi2 = $('#penMonth');
+      if (qi) qi.addEventListener('input', function () {
+        state.penQ = this.value || '';
+        paintPenList();
+      });
+      if (mi2) mi2.addEventListener('change', function () {
+        state.penMonth = this.value || '';
+        paintPenList();
+      });
+    }
+    paintPenList();
+  }
+
+  function paintPenList() {
+    var host = $('#penList');
+    if (!host) return;
+    var reviewer = penIsReviewer();
+    var needle = (state.penQ || '').trim();
+    var list = (state.penalties || []).filter(function (p) {
+      if (!reviewer) return true;
+      if (state.penMonth && penMonthKey(p) !== state.penMonth) return false;
+      if (needle) {
+        var n = nurseById(p.nurseId);
+        if (n.name.indexOf(needle) === -1 && String(n.code || '').toLowerCase().indexOf(needle.toLowerCase()) === -1) return false;
+      }
+      return true;
+    });
+    var active = list.filter(function (p) { return p.status !== 'cancelled'; });
+    var st = $('#penStats');
+    if (st) {
+      st.innerHTML = '<span>الجزاءات السارية <b class="num">' + active.length + '</b></span>' +
+        (reviewer ? '<span>ملغاة <b class="num">' + (list.length - active.length) + '</b></span>' : '');
+    }
+    if (!list.length) {
+      host.innerHTML = '<div class="empty-state">لا توجد جزاءات.</div>';
+      return;
+    }
+    host.innerHTML = list.map(function (p) {
+      var n = nurseById(p.nurseId);
+      var cancelled = p.status === 'cancelled';
+      return '<div class="pen-row' + (cancelled ? ' cancelled' : '') + '">' +
+        '<div class="pen-top">' +
+          '<span class="pen-type ' + ((PEN_TYPES[p.type] || {}).cls || '') + '">' + esc(penLabel(p.type)) + '</span>' +
+          '<span class="pen-date num">' + esc(p.dateKey) + '</span>' +
+          (cancelled ? '<span class="pen-cancel">ملغى</span>' : '') +
+        '</div>' +
+        (reviewer ? '<div class="pen-nurse">' + esc(n.name) + ' · <span class="num">' + esc(n.code || p.nurseId) + '</span></div>' : '') +
+        '<div class="pen-reason">' + esc(p.reason || '') + '</div>' +
+        (p.type === 'deduction' && (p.days || p.amount)
+          ? '<div class="pen-extra">' +
+            (p.days ? '<span>الأيام <b class="num">' + p.days + '</b></span>' : '') +
+            (p.amount ? '<span>المبلغ <b class="num">' + p.amount + '</b></span>' : '') +
+            '</div>' : '') +
+        '<div class="pen-meta">سجّلها ' + esc(p.createdByName || '') + ' · <span class="num">' + penDate(p.createdAt) + '</span>' +
+          (p.updatedByName ? ' · آخر تعديل ' + esc(p.updatedByName) : '') + '</div>' +
+        (cancelled && p.cancelledByName
+          ? '<div class="pen-meta">أُلغي بواسطة ' + esc(p.cancelledByName) + ' · <span class="num">' + penDate(p.cancelledAt) + '</span></div>' : '') +
+        (reviewer && !cancelled
+          ? '<div class="pen-actions">' +
+            '<button type="button" class="btn btn-ghost" style="min-height:32px;padding:0 12px;font-size:12px" data-action="pen-edit" data-id="' + p.id + '">تعديل</button>' +
+            '<button type="button" class="btn btn-ghost" style="min-height:32px;padding:0 12px;font-size:12px" data-action="pen-cancel" data-id="' + p.id + '">إلغاء الجزاء</button>' +
+            '</div>' : '') +
+        '</div>';
+    }).join('');
+  }
+
+  function openPenSheet(id, nurseId) {
+    if (!penIsReviewer()) { toast('تسجيل الجزاء للمشرفات ورئيسة التمريض'); return; }
+    var p = id ? (state.penalties || []).filter(function (x) { return x.id === id; })[0] : null;
+    state.penDraft = p
+      ? { id: p.id, nurseId: p.nurseId, type: p.type, dateKey: p.dateKey, reason: p.reason || '', days: p.days || '', amount: p.amount || '' }
+      : { id: null, nurseId: nurseId || '', type: 'note', dateKey: todayKey(), reason: '', days: '', amount: '' };
+    renderPenSheet();
+  }
+
+  function renderPenSheet() {
+    var d = state.penDraft;
+    if (!d) return;
+    var people = (D.STAFF || []).filter(function (n) { return n.role !== 'head'; });
+    var opts = people.map(function (n) {
+      return '<option value="' + esc(n.id) + '"' + (d.nurseId === n.id ? ' selected' : '') + '>' +
+        esc(n.name) + ' · ' + esc(n.code || n.id) + '</option>';
+    }).join('');
+    openSheet(sheetHead(d.id ? 'تعديل جزاء' : 'تسجيل جزاء',
+        d.id ? 'يُحفظ التعديل في سجل التدقيق' : 'يُسجَّل اسمك ووقت التسجيل') +
+      '<label class="gate-lbl">الممرضة</label>' +
+      '<select class="gate-in" id="penNurse"' + (d.id ? ' disabled' : '') + '>' + opts + '</select>' +
+      '<label class="gate-lbl">النوع</label>' +
+      '<div class="wish-opts">' + ['note', 'warning', 'deduction'].map(function (t) {
+        return '<button type="button" class="wish-opt' + (d.type === t ? ' on' : '') + '" data-action="pen-type" data-type="' + t + '">' + penLabel(t) + '</button>';
+      }).join('') + '</div>' +
+      '<label class="gate-lbl">التاريخ</label>' +
+      '<input class="gate-in num" id="penDate" type="date" value="' + esc(d.dateKey) + '">' +
+      '<label class="gate-lbl">السبب</label>' +
+      '<textarea class="note" id="penReason" rows="3">' + esc(d.reason) + '</textarea>' +
+      (d.type === 'deduction' ? '<div class="pen-fields">' +
+        '<div><label class="gate-lbl">عدد الأيام</label><input class="gate-in num" id="penDays" type="number" min="0" step="1" value="' + esc(d.days) + '"></div>' +
+        '<div><label class="gate-lbl">المبلغ</label><input class="gate-in num" id="penAmount" type="number" min="0" step="1" value="' + esc(d.amount) + '"></div>' +
+      '</div>' : '') +
+      '<div class="gate-err" id="penErr" hidden></div>' +
+      '<button type="button" class="btn btn-primary btn-block" style="margin-top:10px" data-action="pen-save">' +
+        (d.id ? 'حفظ التعديل' : 'تسجيل الجزاء') + '</button>');
+  }
+
+  function pickPenType(t) {
+    if (!state.penDraft) return;
+    state.penDraft.type = t;
+    var r = $('#penReason'), dt = $('#penDate'), dv = $('#penDays'), am = $('#penAmount');
+    if (r) state.penDraft.reason = r.value;
+    if (dt) state.penDraft.dateKey = dt.value;
+    if (dv) state.penDraft.days = dv.value;
+    if (am) state.penDraft.amount = am.value;
+    renderPenSheet();
+  }
+
+  function savePen() {
+    var d = state.penDraft;
+    if (!d) return;
+    var sel = $('#penNurse'), dateEl = $('#penDate'), reasonEl = $('#penReason');
+    var nurseId = d.id ? d.nurseId : (sel ? sel.value : '');
+    var dateKey = (dateEl && dateEl.value) || todayKey();
+    var reason = ((reasonEl && reasonEl.value) || '').trim();
+    var daysEl = $('#penDays'), amtEl = $('#penAmount');
+    var days = daysEl && daysEl.value !== '' ? Number(daysEl.value) : null;
+    var amount = amtEl && amtEl.value !== '' ? Number(amtEl.value) : null;
+    if (!nurseId) { penErr('اختاري الممرضة'); return; }
+    if (reason.length < 3) { penErr('اكتبي سبب الجزاء'); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) { penErr('اختاري التاريخ'); return; }
+    var me = nurseById(state.me);
+    var btn = $('[data-action="pen-save"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'جارٍ الحفظ…'; }
+    var failed = function (e) {
+      if (window.console) console.error(e);
+      if (btn) { btn.disabled = false; btn.textContent = d.id ? 'حفظ التعديل' : 'تسجيل الجزاء'; }
+      penErr('تعذّر الحفظ — حاولي مرة أخرى');
+    };
+    var hist = firebase.firestore.FieldValue.arrayUnion({
+      at: new Date().toISOString(), by: state.uid, byName: me.name || '', action: d.id ? 'تعديل' : 'تسجيل'
+    });
+    if (d.id) {
+      db.collection('penalties').doc(d.id).update({
+        type: d.type,
+        dateKey: dateKey,
+        reason: reason,
+        days: d.type === 'deduction' ? days : null,
+        amount: d.type === 'deduction' ? amount : null,
+        updatedAt: nowTs(),
+        updatedBy: state.uid,
+        updatedByName: me.name || '',
+        history: hist
+      }).then(function () { closeSheet(); toast('تم حفظ التعديل'); }).catch(failed);
+    } else {
+      var n = nurseById(nurseId);
+      db.collection('penalties').add({
+        nurseId: nurseId,
+        nurseName: n.name || '',
+        type: d.type,
+        dateKey: dateKey,
+        reason: reason,
+        days: d.type === 'deduction' ? days : null,
+        amount: d.type === 'deduction' ? amount : null,
+        status: 'active',
+        createdAt: nowTs(),
+        createdBy: state.uid,
+        createdByName: me.name || '',
+        history: [{
+          at: new Date().toISOString(), by: state.uid, byName: me.name || '', action: 'تسجيل'
+        }]
+      }).then(function () {
+        if (n && n.uid) notifyUser(n.uid, 'penalty', 'سُجّل جزاء جديد · ' + penLabel(d.type), dateKey);
+        closeSheet(); toast('تم تسجيل الجزاء');
+      }).catch(failed);
+    }
+  }
+
+  function askCancelPen(id) {
+    var p = (state.penalties || []).filter(function (x) { return x.id === id; })[0];
+    if (!p) return;
+    openSheet(sheetHead('إلغاء الجزاء', 'يبقى السجل مع علامة «ملغى»') +
+      '<div class="small muted" style="margin-bottom:10px">' + esc(penLabel(p.type)) + ' · <span class="num">' + esc(p.dateKey) + '</span> · ' + esc(nurseById(p.nurseId).name) + '</div>' +
+      '<div class="note" style="margin-bottom:10px">' + esc(p.reason || '') + '</div>' +
+      '<button type="button" class="btn btn-danger btn-block" data-action="pen-cancel-yes" data-id="' + id + '">تأكيد الإلغاء</button>' +
+      '<button type="button" class="btn btn-ghost btn-block" style="margin-top:8px" data-action="close-sheet">رجوع</button>');
+  }
+
+  function cancelPen(id) {
+    var me = nurseById(state.me);
+    db.collection('penalties').doc(id).update({
+      status: 'cancelled',
+      cancelledAt: nowTs(),
+      cancelledBy: state.uid,
+      cancelledByName: me.name || '',
+      history: firebase.firestore.FieldValue.arrayUnion({
+        at: new Date().toISOString(), by: state.uid, byName: me.name || '', action: 'إلغاء'
+      })
+    }).then(function () {
+      closeSheet();
+      toast('تم إلغاء الجزاء — السجل محفوظ');
+    }).catch(function (e) {
+      if (window.console) console.error(e);
+      closeSheet();
+      toast('تعذّر إلغاء الجزاء');
+    });
+  }
+
+  /* ---------- بوابة الدخول ---------- */
+  function gateMsg(msg) {
+    var el = $('#loginErr');
+    if (!el) return;
+    el.textContent = msg || '';
+    el.hidden = !msg;
+  }
+
+  function showGate() {
+    state.me = null;
+    state.ready = false;
+    state.chat = []; state.chatBuilt = false; state.chatLimit = 30;
+    state.chatSeen = 0; state.chatUnread = 0;
+    state.chatTab = 'group'; state.chatMode = null; state.chatTopId = null;
+    state.dms = []; state.dmReads = {}; state.dmUnread = {}; state.dmWith = null; state.dmMsgs = [];
+    if (state.dmUnsub) { try { state.dmUnsub(); } catch (e) { } state.dmUnsub = null; }
+    if (state.dmMsgUnsub) { try { state.dmMsgUnsub(); } catch (e) { } state.dmMsgUnsub = null; }
+    if (state.penUnsub) { try { state.penUnsub(); } catch (e) { } state.penUnsub = null; }
+    state.penalties = []; state.penBuilt = false; state.penDraft = null;
+    state.notifs = []; state.notifUnread = 0;
+    if (state.notifUnsub) { try { state.notifUnsub(); } catch (e) { } state.notifUnsub = null; }
+    if (state.chatUnsub) { try { state.chatUnsub(); } catch (e) { } state.chatUnsub = null; }
+    var cv = $('#view-chat'); if (cv) cv.innerHTML = '';
+    if ($('#passPanel')) { $('#passPanel').hidden = true; }
+    if ($('#loginPanel')) { $('#loginPanel').hidden = false; }
+    gateMsg('');
+    $('#gate').hidden = false;
+    $('#appHeader').hidden = true;
+    $('#main').hidden = true;
+    $('#appNav').hidden = true;
+  }
+
+  function passErr(msg) {
+    var el = $('#passErr');
+    if (!el) return;
+    el.textContent = msg || '';
+    el.hidden = !msg;
+  }
+
+  var subscribed = false;
+
+  function openPassPanel(isFirst) {
+    $('#loginPanel').hidden = true;
+    $('#passPanel').hidden = false;
+    $('#passCancel').hidden = !!isFirst;
+    $('#passHint').textContent = isFirst
+      ? 'أول مرة تدخلين فيها: كلمة المرور التي استلمتها مؤقتة، اختاري كلمة مرور خاصة بك الآن لتكمّلي.'
+      : 'اختاري كلمة مرور جديدة لحسابك.';
+    $('#newPass').value = '';
+    $('#newPass2').value = '';
+    passErr('');
+    $('#gate').hidden = false;
+    $('#appHeader').hidden = true;
+    $('#main').hidden = true;
+    $('#appNav').hidden = true;
+    setTimeout(function () { $('#newPass').focus(); }, 50);
+  }
+
+  function closePassPanel() {
+    $('#passPanel').hidden = true;
+    $('#loginPanel').hidden = false;
+    passErr('');
+    if (auth.currentUser) showApp();
+  }
+
+  $('#passForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var p1 = $('#newPass').value || '';
+    var p2 = $('#newPass2').value || '';
+    if (p1.length < 8) { passErr('كلمة المرور يجب أن تكون 8 أحرف على الأقل'); return; }
+    if (p1 !== p2) { passErr('كلمتا المرور غير متطابقتين'); return; }
+    var u = auth.currentUser;
+    if (!u) { passErr('انتهت الجلسة. سجّلي الدخول من جديد.'); return; }
+    var btn = $('#passBtn');
+    btn.disabled = true;
+    btn.textContent = 'جارٍ الحفظ…';
+    passErr('');
+    u.updatePassword(p1).then(function () {
+      return db.collection(USERS).doc(u.uid).update({ mustChangePassword: false });
+    }).then(function () {
+      btn.disabled = false;
+      btn.textContent = 'حفظ كلمة المرور';
+      $('#passPanel').hidden = true;
+      $('#loginPanel').hidden = false;
+      return db.collection(USERS).doc(u.uid).get();
+    }).then(function (snap) {
+      if (snap.exists) finishAuth(snap.data());
+      else showGate();
+    }).catch(function (e) {
+      btn.disabled = false;
+      btn.textContent = 'حفظ كلمة المرور';
+      var msg = 'تعذّر تغيير كلمة المرور. حاولي مرة أخرى.';
+      if (e && e.code === 'auth/weak-password') msg = 'كلمة المرور ضعيفة. استخدمي 8 أحرف أو أكثر.';
+      else if (e && e.code === 'auth/requires-recent-login') msg = 'انتهت صلاحية الجلسة. سجّلي الدخول من جديد ثم أعيدي المحاولة.';
+      passErr(msg);
+    });
+  });
+
+  $('#passCancel').addEventListener('click', closePassPanel);
+
+  function showApp() {
+    $('#gate').hidden = true;
+    $('#appHeader').hidden = false;
+    $('#main').hidden = false;
+    $('#appNav').hidden = false;
+  }
+
+  /* الكود قد يكون قد غُيّر من شاشة الزملاء، فنقرأ الجدول أولاً */
+  /* الكود متسامح: يقبل n001 و N001 و n1 و 1، ويزيل المسافات والرموز، ويحوّل الأرقام العربية */
+  function normalizeCode(raw) {
+    var s = String(raw || '').trim().toLowerCase();
+    s = s.replace(/[\u0660-\u0669]/g, function (d) { return String(d.charCodeAt(0) - 0x0660); });
+    s = s.replace(/[\u06F0-\u06F9]/g, function (d) { return String(d.charCodeAt(0) - 0x06F0); });
+    s = s.replace(/\s+/g, '');
+    s = s.replace(/[^a-z0-9@._-]/g, '');
+    return s;
+  }
+
+  function codeCandidates(code) {
+    var out = [code];
+    var m = code.match(/^([a-z]*)([0-9]{1,3})$/);
+    if (m) {
+      var letters = m[1];
+      var padded = ('00' + m[2]).slice(-3);
+      if (letters) out.push(letters + padded);
+      else { out.push('n' + padded); out.push('s' + padded); out.push(padded); }
+    }
+    return out.filter(function (v, i) { return out.indexOf(v) === i; });
+  }
+
+  function resolveEmail(code) {
+    if (code.indexOf('@') !== -1) return Promise.resolve(code);
+    var cands = codeCandidates(code);
+    function tryAt(i) {
+      if (i >= cands.length) return Promise.resolve(cands[0] + '@rota.local');
+      return db.collection('codes').doc(cands[i]).get().then(function (snap) {
+        var v = snap.exists ? snap.data() : null;
+        if (v && v.email) return v.email;
+        return tryAt(i + 1);
+      }).catch(function () { return tryAt(i + 1); });
+    }
+    return tryAt(0);
+  }
+
+  $('#loginForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var code = normalizeCode($('#loginCode').value);
+    var pass = $('#loginPass').value || '';
+    if (!code || !pass) return;
+    var btn = $('#loginBtn');
+    btn.disabled = true;
+    btn.textContent = 'جارٍ الدخول…';
+    gateMsg('');
+    applyPersistence().then(function () {
+      return resolveEmail(code);
+    }).then(function (email) {
+      return auth.signInWithEmailAndPassword(email, pass);
+    }).then(function () {
+      $('#loginPass').value = '';
+      btn.disabled = false;
+      btn.textContent = 'دخول';
+    }).catch(function (e) {
+      btn.disabled = false;
+      btn.textContent = 'دخول';
+      var msg = 'كود أو كلمة مرور غير صحيحة. تأكدي من الكود أولاً، وإن لم تكوني متأكدة راجعيه مع المشرفة.';
+      if (e && e.code === 'auth/too-many-requests') msg = 'محاولات كثيرة. انتظري قليلاً ثم أعيدي المحاولة.';
+      else if (e && e.code === 'auth/network-request-failed') msg = 'لا يوجد اتصال بالإنترنت.';
+      else if (e && e.code === 'auth/user-not-found') msg = 'هذا الكود غير مسجّل. راجعي رئيسة التمريض.';
+      gateMsg(msg);
+    });
+  });
+
+  /* ---------- تحميل البيانات ---------- */
+  function subscribeAll() {
+    db.collection(STAFF).onSnapshot(function (snap) {
+      var head = null, list = [], sups = [];
+      snap.forEach(function (doc) {
+        var v = doc.data();
+        v.id = doc.id;
+        if (v.role === 'head') head = v;
+        else if (v.role === 'supervisor') sups.push(v);
+        else list.push(v);
+      });
+      list.sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
+      sups.sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
+      if (!head) head = { id: 'head', name: 'رئيسة التمريض', job: 'رئيسة التمريض', role: 'head' };
+      D.setStaff(head, list, sups);
+      state.staff = list;
+      state.supervisors = sups;
+      render();
+    }, function (e) { if (window.console) console.error(e); });
+
+    db.collection(DAYS).onSnapshot(function (snap) {
+      var A = {}, S = {}, drafts = [];
+      snap.forEach(function (doc) {
+        var v = doc.data();
+        A[doc.id] = { supervisor: v.supervisor || '' };
+        ORDER.forEach(function (t) { A[doc.id][t] = v[t] || []; });
+        S[doc.id] = v.status || 'published';
+        if (S[doc.id] === 'draft') drafts.push(doc.id);
+      });
+      state.assignments = A;
+      state.dayStatus = S;
+      state.drafts = drafts;
+      state.ready = true;
+      render();
+    }, function (e) { if (window.console) console.error(e); });
+
+    db.collection('dayLocks').onSnapshot(function (snap) {
+      var L = {};
+      snap.forEach(function (doc) { L[doc.id] = doc.data(); });
+      state.locks = L;
+      backfillLocks();
+      render();
+    }, function (e) { if (window.console) console.error(e); });
+
+    var wq = (state.role === 'head' || state.role === 'supervisor')
+      ? db.collection('wishes').orderBy('createdAt', 'desc').limit(400)
+      : db.collection('wishes').where('uid', '==', state.uid).limit(200);
+    wq.onSnapshot(function (snap) {
+      var out = [];
+      snap.forEach(function (doc) { var v = doc.data(); v.id = doc.id; out.push(v); });
+      var pend = out.filter(function (w) { return w.status === 'pending'; }).length;
+      if (state.wishSeen === undefined) state.wishSeen = pend;
+      else if (pend > state.wishSeen && state.role !== 'nurse') notifyNewWish();
+      state.wishSeen = pend;
+      state.wishes = out;
+      render();
+    }, function (e) { if (window.console) console.error(e); });
+
+    function handleSwaps(out) {
+      var pendingMine = out.filter(function (s) {
+        return s.status === 'pending' && s.targetId === state.me;
+      }).length;
+      if (state.pendingSeen === undefined) state.pendingSeen = pendingMine;
+      else if (pendingMine > state.pendingSeen) notifyNewSwap();
+      state.pendingSeen = pendingMine;
+      state.swaps = out;
+      render();
+    }
+
+    if (state.role === 'head' || state.role === 'supervisor') {
+      db.collection(SWAPS).orderBy('createdAt', 'desc').limit(300).onSnapshot(function (snap) {
+        var out = [];
+        snap.forEach(function (doc) { var v = doc.data(); v.id = doc.id; out.push(v); });
+        handleSwaps(out);
+      }, function (e) { if (window.console) console.error(e); });
+    } else {
+      var accA = [], accB = [];
+      var mergeSwaps = function () {
+        var seen = {}, list = [];
+        accA.concat(accB).forEach(function (s) {
+          if (!seen[s.id]) { seen[s.id] = 1; list.push(s); }
+        });
+        list.sort(function (x, y) {
+          return (((y.createdAt && y.createdAt.seconds) || 0) - ((x.createdAt && x.createdAt.seconds) || 0));
+        });
+        handleSwaps(list);
+      };
+      db.collection(SWAPS).where('requesterUid', '==', state.uid).onSnapshot(function (snap) {
+        accA = []; snap.forEach(function (doc) { var v = doc.data(); v.id = doc.id; accA.push(v); });
+        mergeSwaps();
+      }, function (e) { if (window.console) console.error(e); });
+      db.collection(SWAPS).where('targetUid', '==', state.uid).onSnapshot(function (snap) {
+        accB = []; snap.forEach(function (doc) { var v = doc.data(); v.id = doc.id; accB.push(v); });
+        mergeSwaps();
+      }, function (e) { if (window.console) console.error(e); });
+    }
+  }
+
+  function finishAuth(prof) {
+    state.me = prof.nurseId;
+    state.role = prof.role === 'head' ? 'head' : (prof.role === 'supervisor' ? 'supervisor' : 'nurse');
+    state.view = 'home';
+    showApp();
+    loadDeptSettings();
+    if (!subscribed) { subscribed = true; subscribeAll(); }
+    subscribeChat();
+    subscribeDms();
+    subscribePenalties();
+    subscribeNotifs();
+    render();
+  }
+
+  /* تحميل ملف الحساب بعد الدخول.
+     لا نسجّل الخروج إلا إذا أكّد الخادم أن الملف غير موجود. أي خطأ عابر (شبكة، أو قراءة
+     قبل جاهزية الجلسة) يُعاد ثلاث مرات، لأن تسجيل الخروج عليه كان يُخرج المستخدمة من
+     حسابها عند كل فتح للتطبيق. */
+  /* حالة العرض تخصّ المستخدمة الحالية: لا تُورَّث من حساب إلى آخر في نفس التبويب */
+  function resetPerUserState() {
+    state.view = 'home';
+    state.monthIdx = 0;
+    state.adminDay = null; state.adminQ = ''; state.staffQ = '';
+    state.wishTab = 'review'; state.wishOpen = {}; state.wishDraft = null;
+    state.chat = []; state.chatLimit = 30; state.chatTab = 'group'; state.chatMode = null;
+    state.chatBuilt = false; state.chatSeen = 0; state.chatUnread = 0; state.chatTopId = null;
+    state.dms = []; state.dmWith = null; state.dmMsgs = []; state.dmReads = {}; state.dmUnread = {};
+    state.notifs = []; state.notifUnread = 0;
+    state.penalties = []; state.penBuilt = false; state.penQ = ''; state.penMonth = ''; state.penDraft = null;
+    state.swaps = []; state.wishes = []; state.staff = [];
+  }
+
+  function startApp(user, attempt) {
+    attempt = attempt || 0;
+    if (state.uid !== user.uid) resetPerUserState();
+    state.uid = user.uid;
+    state.email = user.email || '';
+    db.collection(USERS).doc(user.uid).get().then(function (snap) {
+      if (!snap.exists) {
+        var err = new Error('no-profile');
+        throw err;
+      }
+      var prof = snap.data();
+      state.profile = prof;
+      if (prof.mustChangePassword) { openPassPanel(true); return; }
+      finishAuth(prof);
+    }).catch(function (e) {
+      if (window.console) console.error(e);
+      if (e && e.message === 'no-profile') {
+        auth.signOut();
+        gateMsg('هذا الحساب غير مرتبط بممرضة في القسم. راجعي رئيسة التمريض.');
+        return;
+      }
+      if (attempt < 3) {
+        setTimeout(function () { startApp(user, attempt + 1); }, 400 * (attempt + 1));
+        return;
+      }
+      gateMsg('تعذّر تحميل بيانات الحساب. تحقّقي من الاتصال وأعيدي فتح التطبيق.');
+    });
+  }
+
+  function loadDeptName() {
+    db.collection('settings').doc('dept').onSnapshot(function (snap) {
+      if (snap.exists && snap.data().name) { D.setDept(snap.data().name); }
+      applyDept();
+    }, function () { });
+  }
+
+  function wantPersist() {
+    try { return localStorage.getItem('nurseRota.keep') !== 'off'; } catch (e) { return true; }
+  }
+  function applyPersistence() {
+    var mode = wantPersist() ? firebase.auth.Auth.Persistence.LOCAL : firebase.auth.Auth.Persistence.SESSION;
+    return auth.setPersistence(mode).catch(function () { });
+  }
+  function initFirebase() {
+    firebase.initializeApp(window.FIREBASE_CONFIG);
+    auth = firebase.auth();
+    db = firebase.firestore();
+    applyPersistence();
+    auth.onAuthStateChanged(function (user) {
+      if (user) { startApp(user); } else { subscribed = false; showGate(); }
+    });
+  }
+
+  showGate();
+  initFirebase();
+  (function () {
+    var box = $('#keepLogin');
+    if (!box) return;
+    try { box.checked = localStorage.getItem('nurseRota.keep') !== 'off'; } catch (e) { box.checked = true; }
+    box.addEventListener('change', function () {
+      try { localStorage.setItem('nurseRota.keep', box.checked ? 'on' : 'off'); } catch (e) { }
+      applyPersistence();
+    });
+  })();
+  setTimeout(loadDeptName, 400);
+})();
