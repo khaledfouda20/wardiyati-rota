@@ -255,6 +255,7 @@ h1,h2,h3,p{margin:0}
 .btn:active{transform:translateY(1px)}
 .btn-primary{background:linear-gradient(110deg,var(--accent-1),var(--accent-2));color:var(--accent-ink);border-color:transparent;font-weight:800}
 .btn-ghost{background:var(--fill-2)}
+html[data-theme="dark"] .btn-ghost{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.22);color:#eaf1ff}
 .btn-danger{background:var(--danger-soft);color:var(--danger-ink);border-color:var(--danger-line)}
 .btn-block{display:block;width:100%}
 .btn:disabled{opacity:.45}
@@ -880,7 +881,7 @@ html[data-theme="light"] .app-header{background:linear-gradient(180deg,rgba(255,
 .dist-table .dist-edit{padding:5px 8px;font-size:11px;border-radius:9px}
 .room-chip{padding:5px 9px;font-size:11.5px}
 
-.room-chip.task{background:rgba(180,83,9,.20);border-color:rgba(251,191,36,.35)}
+.room-chip.task{background:rgba(251,146,60,.14);border-color:rgba(251,191,36,.40);color:#fbd7a5}
 .room-chip.task.on{background:#b45309;color:#fff;border-color:transparent}
 .case-pill.from{background:rgba(148,163,184,.28);color:var(--ink);font-size:10.5px;padding:3px 6px}
 .case-pill.dim{opacity:.45}
@@ -1865,3 +1866,12 @@ html[data-theme="dark"] .tabbar .tab.is-active .tab-lbl{color:#f2f6ff !important
 html[data-theme="light"] .empty-state,html[data-theme="light"] .dist-empty,html[data-theme="light"] .note{color:#5a6880 !important}
 html[data-theme="light"] .muted,html[data-theme="light"] .small{color:#5a6880 !important}
 html[data-theme="dark"] .empty-state,html[data-theme="dark"] .dist-empty{color:#9fb0cd !important}
+
+html[data-theme="dark"] .btn.btn-ghost{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.30);color:#eef4ff}
+html[data-theme="dark"] .btn.btn-ghost:active{background:rgba(255,255,255,.20)}
+
+html[data-theme="dark"] .dist-date{background:linear-gradient(135deg,rgba(255,255,255,.10),rgba(255,255,255,.03)) !important;border-color:rgba(255,255,255,.14) !important;box-shadow:0 10px 30px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.18) !important}
+html[data-theme="dark"] .btn.btn-ghost{background:rgba(12,20,38,.55) !important;border-color:rgba(255,255,255,.22) !important;color:#eef4ff !important;box-shadow:inset 0 1px 0 rgba(255,255,255,.10) !important}
+
+html[data-theme="light"] .dist-date-t{color:#0b1220 !important}
+html[data-theme="light"] .dist-date-s{color:#475569 !important}
