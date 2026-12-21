@@ -2160,3 +2160,251 @@ html[data-theme="light"] #bgfx .orb{opacity:.17 !important}
   #bgfx,#bgfx::before,#bgfx::after,#bgfx .orb{animation:none !important}
   #bgfx .orb{transform:none !important;will-change:auto}
 }
+
+
+/* ============================================================
+   زجاج صافٍ (Clear) — السطح شفّاف، ما خلفه يُرى
+   الطبقة تُضاف بعد ملف التصميم: تُفرّغ التعبئة، تخفّض البلور،
+   وتُبقي الحافة المضيئة والانعكاس العلوي والظل الناعم.
+   التباين يأتي من لون النص لا من تعبئة اللوح.
+   ============================================================ */
+
+/* ---------- الوضع الفاتح: ألواح صافية ---------- */
+html[data-theme="light"] body .card,
+html[data-theme="light"] body .card-tight,
+html[data-theme="light"] body .gate-card,
+html[data-theme="light"] body .dialog,
+html[data-theme="light"] body .sheet,
+html[data-theme="light"] body .report-card,
+html[data-theme="light"] body #view-home .dcard,
+html[data-theme="light"] body #view-home .dash-hero,
+html[data-theme="light"] body .month-bar,
+html[data-theme="light"] body .who{
+  background:
+    radial-gradient(130% 100% at 0% 0%,rgba(255,255,255,.22),rgba(255,255,255,0) 46%),
+    linear-gradient(160deg,rgba(255,255,255,.10),rgba(255,255,255,.035) 55%,rgba(255,255,255,.07)) !important;
+  -webkit-backdrop-filter:blur(14px) saturate(210%) !important;
+  backdrop-filter:blur(14px) saturate(210%) !important;
+  border:1px solid rgba(255,255,255,.78) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.95),
+    inset 0 0 0 1px rgba(255,255,255,.40),
+    inset 0 -20px 30px -26px rgba(15,23,42,.20),
+    0 14px 32px -14px rgba(15,23,42,.24),
+    0 2px 8px rgba(15,23,42,.08) !important;
+}
+
+/* ---------- الوضع الداكن: نفس الفكرة على عمق داكن ---------- */
+html[data-theme="dark"] body .card,
+html[data-theme="dark"] body .card-tight,
+html[data-theme="dark"] body .gate-card,
+html[data-theme="dark"] body .dialog,
+html[data-theme="dark"] body .sheet,
+html[data-theme="dark"] body .report-card,
+html[data-theme="dark"] body #view-home .dcard,
+html[data-theme="dark"] body #view-home .dash-hero,
+html[data-theme="dark"] body .month-bar,
+html[data-theme="dark"] body .who{
+  background:
+    radial-gradient(130% 100% at 0% 0%,rgba(255,255,255,.10),rgba(255,255,255,0) 46%),
+    linear-gradient(160deg,rgba(255,255,255,.065),rgba(255,255,255,.022) 55%,rgba(255,255,255,.045)) !important;
+  -webkit-backdrop-filter:blur(12px) saturate(170%) brightness(1.02) !important;
+  backdrop-filter:blur(12px) saturate(170%) brightness(1.02) !important;
+  border:1px solid rgba(255,255,255,.40) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.55),
+    inset 0 0 0 1px rgba(255,255,255,.10),
+    inset 0 -20px 30px -26px rgba(0,0,0,.55),
+    0 16px 34px -16px rgba(0,0,0,.70) !important;
+}
+
+/* ---------- البطاقات الداخلية: تكاد لا تُعبّأ ---------- */
+html[data-theme="light"] body .stat,
+html[data-theme="light"] body .row,
+html[data-theme="light"] body .dist-row,
+html[data-theme="light"] body .room-row,
+html[data-theme="light"] body .dist-date,
+html[data-theme="light"] body .dc-tag{
+  background:linear-gradient(155deg,rgba(255,255,255,.075),rgba(255,255,255,.025)) !important;
+  -webkit-backdrop-filter:blur(9px) saturate(190%) !important;
+  backdrop-filter:blur(9px) saturate(190%) !important;
+  border:1px solid rgba(255,255,255,.62) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 6px 16px -10px rgba(15,23,42,.20) !important;
+}
+html[data-theme="dark"] body .stat,
+html[data-theme="dark"] body .row,
+html[data-theme="dark"] body .dist-row,
+html[data-theme="dark"] body .room-row,
+html[data-theme="dark"] body .dist-date,
+html[data-theme="dark"] body .dc-tag{
+  background:linear-gradient(155deg,rgba(255,255,255,.055),rgba(255,255,255,.018)) !important;
+  -webkit-backdrop-filter:blur(8px) saturate(160%) !important;
+  backdrop-filter:blur(8px) saturate(160%) !important;
+  border:1px solid rgba(255,255,255,.28) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.42),0 8px 18px -12px rgba(0,0,0,.60) !important;
+}
+/* حالة "أنا" تبقى ملوّنة لكن شفافة */
+html[data-theme="light"] body .dist-row.me{background:linear-gradient(135deg,rgba(80,217,201,.20),rgba(142,164,255,.12)) !important}
+html[data-theme="dark"] body .dist-row.me{background:linear-gradient(135deg,rgba(80,217,201,.18),rgba(142,164,255,.12)) !important}
+
+/* ---------- الرأس والdock: نفس الصفاء ---------- */
+html[data-theme="light"] body .app-header{
+  background:linear-gradient(180deg,rgba(255,255,255,.30),rgba(255,255,255,.14)) !important;
+  -webkit-backdrop-filter:blur(16px) saturate(200%) !important;
+  backdrop-filter:blur(16px) saturate(200%) !important;
+  border-bottom:1px solid rgba(255,255,255,.55) !important;
+  box-shadow:inset 0 -1px 0 rgba(255,255,255,.45),0 6px 18px -10px rgba(15,23,42,.18) !important;
+}
+html[data-theme="dark"] body .app-header{
+  background:linear-gradient(180deg,rgba(18,26,46,.40),rgba(18,26,46,.18)) !important;
+  -webkit-backdrop-filter:blur(16px) saturate(160%) !important;
+  backdrop-filter:blur(16px) saturate(160%) !important;
+  border-bottom:1px solid rgba(255,255,255,.16) !important;
+}
+html[data-theme="light"] body .tabbar{
+  background:
+    radial-gradient(130% 120% at 50% -20%,rgba(255,255,255,.40),rgba(255,255,255,0) 60%),
+    linear-gradient(180deg,rgba(255,255,255,.22),rgba(255,255,255,.10)) !important;
+  -webkit-backdrop-filter:blur(16px) saturate(210%) !important;
+  backdrop-filter:blur(16px) saturate(210%) !important;
+  border:1px solid rgba(255,255,255,.85) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.95),
+    inset 0 0 0 1px rgba(255,255,255,.35),
+    0 14px 34px -14px rgba(15,23,42,.30) !important;
+}
+html[data-theme="dark"] body .tabbar{
+  background:
+    radial-gradient(130% 120% at 50% -20%,rgba(255,255,255,.16),rgba(255,255,255,0) 60%),
+    linear-gradient(180deg,rgba(24,34,58,.34),rgba(24,34,58,.16)) !important;
+  -webkit-backdrop-filter:blur(16px) saturate(170%) !important;
+  backdrop-filter:blur(16px) saturate(170%) !important;
+  border:1px solid rgba(255,255,255,.34) !important;
+}
+
+/* ---------- الانعكاس العلوي أخفّ: لا يغسل اللون ---------- */
+html[data-theme="light"] body #view-home .dcard::after,
+html[data-theme="light"] body #view-home .dash-hero::after{
+  background:
+    radial-gradient(150px 64px at 50% -18%, rgba(255,255,255,.30), rgba(255,255,255,0) 72%),
+    radial-gradient(240px circle at var(--mx,50%) var(--my,-20%), rgba(255,255,255,.08), rgba(255,255,255,0) 62%) !important;
+}
+
+/* ---------- التباين من النص: لا نُعيد التعبئة ---------- */
+html[data-theme="light"] body .dc-lbl{color:#26334a !important;text-shadow:0 1px 0 rgba(255,255,255,.55)}
+html[data-theme="light"] body .dc-sub{color:#3d4d68 !important;text-shadow:0 1px 0 rgba(255,255,255,.50)}
+html[data-theme="light"] body .who-label,
+html[data-theme="light"] body .month-sub,
+html[data-theme="light"] body .hdr-unit{color:#3f5069 !important;text-shadow:0 1px 0 rgba(255,255,255,.50)}
+html[data-theme="light"] body .dash-hi,
+html[data-theme="light"] body .dash-date{color:#3f5069 !important}
+html[data-theme="light"] body .dist-date-s{color:#3f5069 !important}
+html[data-theme="light"] body .dist-name,
+html[data-theme="light"] body .room-name{color:#101a2c !important}
+html[data-theme="dark"] body .dc-lbl{color:#cfdbf2 !important;text-shadow:0 1px 2px rgba(0,0,0,.45)}
+html[data-theme="dark"] body .dc-sub{color:#a7b6d4 !important;text-shadow:0 1px 2px rgba(0,0,0,.45)}
+html[data-theme="dark"] body .dash-hi,
+html[data-theme="dark"] body .dash-date{color:#b6c4dd !important}
+
+/* ---------- لون أوضح خلف الزجاج الصافي ---------- */
+html[data-theme="light"] #bgfx .orb{opacity:.26 !important}
+html[data-theme="dark"] #bgfx .orb{opacity:.38 !important}
+
+/* ---------- ضبط ثانٍ: تعبئة أقلّ، صفاء أعلى ---------- */
+html[data-theme="light"] body .card,
+html[data-theme="light"] body .card-tight,
+html[data-theme="light"] body .gate-card,
+html[data-theme="light"] body .dialog,
+html[data-theme="light"] body .sheet,
+html[data-theme="light"] body .report-card,
+html[data-theme="light"] body #view-home .dcard,
+html[data-theme="light"] body #view-home .dash-hero,
+html[data-theme="light"] body .month-bar,
+html[data-theme="light"] body .who{
+  background:
+    radial-gradient(130% 100% at 0% 0%,rgba(255,255,255,.13),rgba(255,255,255,0) 44%),
+    linear-gradient(160deg,rgba(255,255,255,.065),rgba(255,255,255,.018) 55%,rgba(255,255,255,.045)) !important;
+  -webkit-backdrop-filter:blur(13px) saturate(235%) !important;
+  backdrop-filter:blur(13px) saturate(235%) !important;
+}
+html[data-theme="dark"] body .card,
+html[data-theme="dark"] body .card-tight,
+html[data-theme="dark"] body .gate-card,
+html[data-theme="dark"] body .dialog,
+html[data-theme="dark"] body .sheet,
+html[data-theme="dark"] body .report-card,
+html[data-theme="dark"] body #view-home .dcard,
+html[data-theme="dark"] body #view-home .dash-hero,
+html[data-theme="dark"] body .month-bar,
+html[data-theme="dark"] body .who{
+  background:
+    radial-gradient(130% 100% at 0% 0%,rgba(255,255,255,.07),rgba(255,255,255,0) 44%),
+    linear-gradient(160deg,rgba(255,255,255,.042),rgba(255,255,255,.014) 55%,rgba(255,255,255,.030)) !important;
+  -webkit-backdrop-filter:blur(12px) saturate(195%) brightness(1.03) !important;
+  backdrop-filter:blur(12px) saturate(195%) brightness(1.03) !important;
+}
+html[data-theme="light"] body .stat,
+html[data-theme="light"] body .row,
+html[data-theme="light"] body .dist-row,
+html[data-theme="light"] body .room-row,
+html[data-theme="light"] body .dist-date,
+html[data-theme="light"] body .dc-tag{
+  background:linear-gradient(155deg,rgba(255,255,255,.05),rgba(255,255,255,.012)) !important;
+}
+html[data-theme="dark"] body .stat,
+html[data-theme="dark"] body .row,
+html[data-theme="dark"] body .dist-row,
+html[data-theme="dark"] body .room-row,
+html[data-theme="dark"] body .dist-date,
+html[data-theme="dark"] body .dc-tag{
+  background:linear-gradient(155deg,rgba(255,255,255,.035),rgba(255,255,255,.010)) !important;
+}
+
+/* ---------- امتداد الصفاء: نوافذ، حقول، فقاعات، أيام التقويم ---------- */
+html[data-theme="light"] body .acct-hero,
+html[data-theme="light"] body .id-item,
+html[data-theme="light"] body .pick-row,
+html[data-theme="light"] body .pa,
+html[data-theme="light"] body .day.locked,
+html[data-theme="light"] body .chip-day,
+html[data-theme="light"] body .cov-chip,
+html[data-theme="light"] body .msg-text{
+  background:linear-gradient(150deg,rgba(255,255,255,.14),rgba(255,255,255,.06)) !important;
+  -webkit-backdrop-filter:blur(10px) saturate(200%) !important;
+  backdrop-filter:blur(10px) saturate(200%) !important;
+  border:1px solid rgba(255,255,255,.60) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.80),0 4px 12px -8px rgba(15,23,42,.18) !important;
+}
+html[data-theme="dark"] body .acct-hero,
+html[data-theme="dark"] body .id-item,
+html[data-theme="dark"] body .pick-row,
+html[data-theme="dark"] body .pa,
+html[data-theme="dark"] body .day.locked,
+html[data-theme="dark"] body .chip-day,
+html[data-theme="dark"] body .cov-chip,
+html[data-theme="dark"] body .msg-text{
+  background:linear-gradient(150deg,rgba(255,255,255,.07),rgba(255,255,255,.025)) !important;
+  -webkit-backdrop-filter:blur(10px) saturate(170%) !important;
+  backdrop-filter:blur(10px) saturate(170%) !important;
+  border:1px solid rgba(255,255,255,.26) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.34),0 6px 14px -10px rgba(0,0,0,.55) !important;
+}
+
+/* الحقول وصندوق الكتابة: زجاج أسمك قليلًا ليبقى حقلًا لا لوحًا */
+html[data-theme="light"] body .f-in,
+html[data-theme="light"] body .chat-compose,
+html[data-theme="light"] body .btn.btn-ghost{
+  background:linear-gradient(160deg,rgba(255,255,255,.38),rgba(255,255,255,.20)) !important;
+  -webkit-backdrop-filter:blur(12px) saturate(200%) !important;
+  backdrop-filter:blur(12px) saturate(200%) !important;
+  border:1px solid rgba(255,255,255,.70) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.85) !important;
+}
+html[data-theme="dark"] body .f-in,
+html[data-theme="dark"] body .chat-compose,
+html[data-theme="dark"] body .btn.btn-ghost{
+  background:linear-gradient(160deg,rgba(255,255,255,.10),rgba(255,255,255,.04)) !important;
+  -webkit-backdrop-filter:blur(12px) saturate(170%) !important;
+  backdrop-filter:blur(12px) saturate(170%) !important;
+  border:1px solid rgba(255,255,255,.30) !important;
+}
