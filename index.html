@@ -9,26 +9,90 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="robots" content="noindex,nofollow">
-<title>توزيع الورديات – قسم التمريض</title>
-<link rel="stylesheet" href="styles.css?v=83">
+<title>عندنا شفت – قسم التمريض</title>
+<link rel="stylesheet" href="styles.css?v=117">
 </head>
 <body>
 
 <!-- بوابة الدخول: لا يوجد تسجيل ذاتي، الحسابات تُنشأ من إدارة القسم -->
 <div class="gate" id="gate">
+  <div class="gate-scene" aria-hidden="true">
+    <div class="gs-wall"></div>
+    <div class="gs-wall gs-wall-b"></div>
+    <div class="gs-lamp"><span class="gs-lamp-arm"></span><span class="gs-lamp-head"></span><span class="gs-lamp-core"></span></div>
+    <div class="gs-pool"></div>
+    <div class="gs-ward"><span></span><span></span><span></span></div>
+    <div class="gs-daywall"></div>
+    <div class="gs-window"><span class="gs-mh"></span><span class="gs-mv"></span><span class="gs-sill"></span></div>
+    <div class="gs-beam"></div>
+    <div class="gs-dust"><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="gs-vig"></div>
+  </div>
   <div class="gate-card">
-    <div class="gate-mark" aria-hidden="true">
-      <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/><path d="M9 15h6"/></svg>
+    <button class="gate-scene-toggle" id="gateSceneBtn" type="button" aria-label="تبديل مشهد الدخول" title="تبديل مشهد الدخول">
+      <span class="gst-sun" aria-hidden="true"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4L17 7M7 17l-1.6 1.6"/></svg></span>
+      <span class="gst-moon" aria-hidden="true"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M20 14.4A8.2 8.2 0 0 1 9.6 4a8.4 8.4 0 1 0 10.4 10.4z"/></svg></span>
+    </button>
+    <div class="gate-mark" id="gateMark" aria-hidden="true">
+      <svg class="gm-svg" viewBox="0 0 72 72" width="72" height="72" fill="none">
+        <defs>
+          <radialGradient id="gmSun" cx="50%" cy="42%" r="58%">
+            <stop offset="0%" stop-color="#fff6e2"/><stop offset="50%" stop-color="#ffd39a"/><stop offset="100%" stop-color="#ff9fc0"/>
+          </radialGradient>
+          <linearGradient id="gmMoon" x1="18%" y1="8%" x2="82%" y2="92%">
+            <stop offset="0%" stop-color="#f2f6ff"/><stop offset="55%" stop-color="#cdd9ff"/><stop offset="100%" stop-color="#a8b8ff"/>
+          </linearGradient>
+          <linearGradient id="gmWard" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#b9a8ff"/><stop offset="100%" stop-color="#8f7ce8"/>
+          </linearGradient>
+          <linearGradient id="gmGround" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="rgba(255,255,255,.75)"/><stop offset="100%" stop-color="rgba(255,255,255,.18)"/>
+          </linearGradient>
+        </defs>
+
+        <g class="gm-day">
+          <g class="gm-rays">
+            <path d="M36 6.5v6.2M36 47.5v6.2M6.5 36h6.2M59.3 36h6.2M14.6 14.6l4.4 4.4M53 53l4.4 4.4M57.4 14.6L53 19M19 53l-4.4 4.4"
+                  stroke="rgba(255,206,140,.95)" stroke-width="2.6" stroke-linecap="round"/>
+          </g>
+          <circle class="gm-disc" cx="36" cy="32" r="13" fill="url(#gmSun)"/>
+          <circle cx="36" cy="32" r="13" stroke="rgba(255,255,255,.8)" stroke-width="1"/>
+          <path class="gm-hill" d="M4 56c8-6 15-5 22 0s14 5 22-1 12-4 16-2v14H4z" fill="url(#gmGround)"/>
+        </g>
+
+        <g class="gm-night">
+          <path class="gm-crescent" d="M43.5 15.5a15 15 0 1 0 7.2 23.6 12.2 12.2 0 0 1-7.2-23.6z" fill="url(#gmMoon)" stroke="rgba(255,255,255,.55)" stroke-width="1"/>
+          <g class="gm-stars" fill="#fff">
+            <circle cx="19" cy="17" r="1.6" opacity=".95"/>
+            <circle cx="55" cy="13" r="1.1" opacity=".8"/>
+            <circle cx="60" cy="27" r="1.4" opacity=".9"/>
+            <circle cx="15" cy="31" r="1" opacity=".7"/>
+            <circle cx="27" cy="11" r=".9" opacity=".6"/>
+          </g>
+          <g class="gm-ward">
+            <path d="M22 57V43.5c0-1.6 1.3-2.9 2.9-2.9h22.2c1.6 0 2.9 1.3 2.9 2.9V57" fill="url(#gmWard)" opacity=".92"/>
+            <path d="M20 57h32" stroke="rgba(255,255,255,.85)" stroke-width="2" stroke-linecap="round"/>
+            <rect class="gm-win gm-win-a" x="28.5" y="46.5" width="6" height="6" rx="1.6" fill="#ffe9b8"/>
+            <rect class="gm-win gm-win-b" x="39" y="46.5" width="6" height="6" rx="1.6" fill="#ffe9b8"/>
+            <path d="M18.5 59.5c4.5-3 10-3 14.5 0s10 3 14.5 0 8-2.5 11-1.2" stroke="rgba(255,255,255,.6)" stroke-width="1.6" stroke-linecap="round" opacity=".8"/>
+          </g>
+        </g>
+      </svg>
     </div>
-    <div class="gate-unit">قسم الباطنة العام – الدور الثالث</div>
-    <h1 class="gate-title">توزيع الورديات</h1>
+    <div class="gate-unit">قسم التمريض</div>
+    <h1 class="gate-title">عندنا شفت</h1>
+    <p class="gate-hello" id="gateHello"></p>
     <p class="gate-hint">ادخلي بكود الدخول وكلمة المرور اللذين استلمتهما من إدارة القسم.</p>
     <div id="loginPanel">
     <form id="loginForm" novalidate>
-      <label class="gate-lbl" for="loginCode">كود الممرضة</label>
-      <input class="gate-in num" id="loginCode" type="text" inputmode="latin" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="n001" required>
-      <label class="gate-lbl" for="loginPass">كلمة المرور</label>
-      <input class="gate-in" id="loginPass" type="password" autocomplete="current-password" placeholder="••••••••" required>
+      <div class="gate-field">
+        <input class="gate-in num" id="loginCode" type="text" inputmode="latin" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="كود الممرضة" aria-label="كود الممرضة" required>
+        <span class="gate-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.2" r="3.6"/><path d="M5.2 20c0-3.3 3-5.6 6.8-5.6s6.8 2.3 6.8 5.6"/></svg></span>
+      </div>
+      <div class="gate-field">
+        <input class="gate-in" id="loginPass" type="password" autocomplete="current-password" placeholder="كلمة المرور" aria-label="كلمة المرور" required>
+        <span class="gate-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4.6" y="10.4" width="14.8" height="9.6" rx="3"/><path d="M8.2 10.4V8a3.8 3.8 0 0 1 7.6 0v2.4"/><circle cx="12" cy="15.2" r="1.1"/></svg></span>
+      </div>
       <label class="keep-row"><input type="checkbox" id="keepLogin" checked><span>ابقني متصل على هذا الجهاز</span></label>
       <button class="btn btn-primary btn-block gate-btn" type="submit" id="loginBtn">دخول</button>
       <div class="gate-err" id="loginErr" hidden></div>
@@ -55,8 +119,8 @@
 <header class="app-header" id="appHeader" hidden>
   <div class="hdr-row">
     <div class="hdr-titles">
-      <span class="hdr-unit">قسم الباطنة العام – الدور الثالث</span>
-      <h1 class="hdr-h1">توزيع الورديات</h1>
+      <span class="hdr-unit">قسم التمريض</span>
+      <h1 class="hdr-h1">عندنا شفت</h1>
     </div>
     <button class="bell theme-btn" type="button" data-action="toggle-theme" aria-label="تبديل الوضع">
       <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
@@ -102,32 +166,20 @@
 </main>
 
 <nav class="tabbar" id="appNav" aria-label="التنقل" hidden>
-  <button class="tab is-active" aria-current="page"" type="button" data-tab="home">
+  <button class="tab is-active" aria-current="page" type="button" data-tab="home">
     <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 10.7 12 3.9l8.6 6.8"/><path d="M5.7 9.7V20h12.6V9.7"/><path d="M10 20v-4.3h4V20"/></svg></span><span class="tab-lbl">الرئيسية</span>
-  </button>
-  <button class="tab" type="button" data-tab="calendar">
-    <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.1"/><path d="M12 7.5V12l3.1 1.9"/></svg></span><span class="tab-lbl">تقويمي</span>
   </button>
   <button class="tab" type="button" data-tab="dist">
     <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.3" y="4.4" width="17.4" height="15.2" rx="3.2"/><path d="M3.3 9.4h17.4"/><path d="M9.6 9.4v10.2"/></svg></span><span class="tab-lbl">التوزيعة</span>
   </button>
-  <button class="tab" type="button" data-tab="wish">
-    <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20.2 12a8.2 8.2 0 1 1-2.5-5.9"/><path d="M20.4 4.2v3.6h-3.6"/></svg></span><span class="tab-lbl" id="wishTabLbl">رغباتي</span><span class="tab-badge" id="wishBadge" hidden>0</span>
-  </button>
   <button class="tab" type="button" data-tab="chat">
     <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 6.6h14.8v8.9h-8.1l-4 3.1v-3.1H4.6z"/></svg></span><span class="tab-lbl">المحادثة</span><span class="tab-badge" id="chatBadge" hidden>0</span>
   </button>
-  <button class="tab" type="button" data-tab="dept">
-    <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 20V6.2h7.2V20"/><path d="M11.8 20V9.4h7.6V20"/><path d="M7.2 9.2h1.8M7.2 12.4h1.8M7.2 15.6h1.8M14.6 12.4h1.8M14.6 15.6h1.8"/></svg></span><span class="tab-lbl">القسم</span>
-  </button>
-  <button class="tab" type="button" data-tab="staff">
-    <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="9.2" cy="8.4" r="3.1"/><path d="M3.6 19.6c0-3 2.5-5.1 5.6-5.1s5.6 2.1 5.6 5.1"/><circle cx="17" cy="10" r="2.3"/><path d="M15.6 14.9c2.5-.4 4.8 1.3 4.8 4.1"/></svg></span><span class="tab-lbl">الزملاء</span>
+  <button class="tab" type="button" data-tab="account">
+    <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.4" r="3.4"/><path d="M5.4 19.8c0-3.2 2.9-5.4 6.6-5.4s6.6 2.2 6.6 5.4"/></svg></span><span class="tab-lbl">حسابي</span>
   </button>
   <button class="tab" type="button" data-tab="admin">
     <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.4h16"/><path d="M4 12h16"/><path d="M4 16.6h16"/><circle cx="9" cy="7.4" r="1.9"/><circle cx="15" cy="12" r="1.9"/><circle cx="8" cy="16.6" r="1.9"/></svg></span><span class="tab-lbl">الإدارة</span>
-  </button>
-  <button class="tab" type="button" data-tab="swap">
-    <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.6h12.4"/><path d="M13.6 5.8 16.6 8.6l-3 2.8"/><path d="M20 15.4H7.6"/><path d="M10.4 12.6 7.4 15.4l3 2.8"/></svg></span><span class="tab-lbl">التبديلات</span><span class="tab-badge" id="swapBadge" hidden>0</span>
   </button>
 </nav>
 
@@ -154,8 +206,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="data.js?v=18"></script>
+<script src="data.js?v=22"></script>
 <script>window.PUSH_APP_ID="0f078c00-ae9e-40f1-99de-e39220d0ae2f";</script>
-  <script src="app.js?v=87"></script>
+  <script src="app.js?v=122"></script>
 </body>
 </html>
