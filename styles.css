@@ -3150,3 +3150,9 @@ html[data-theme="light"] .fair-table th{color:#5a6880}
 .fair-table td.ft-h{font-weight:800}
 .fair-table td.ft-y{color:var(--ink-3)}
 html[data-theme="light"] .fair-table td.ft-y{color:#5a6880}
+/* لوحة العدالة: سطر مغلق يُفتح بالضغط */
+.fair-toggle{display:flex;align-items:center;gap:8px;width:100%;padding:12px 13px;background:none;border:0;
+  color:inherit;font-family:inherit;text-align:start;cursor:pointer}
+.fair-tt{font-size:13px;font-weight:800;flex:0 0 auto}
+.fair-ts{flex:1;min-width:0;font-size:11px;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-theme="light"] .fair-ts{color:#5a6880}

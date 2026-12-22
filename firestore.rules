@@ -32,7 +32,10 @@ service cloud.firestore {
 
     /* جدول الأكواد: يُقرأ قبل الدخول لتحويل الكود إلى حساب، وتكتبه رئيسة التمريض فقط */
     match /codes/{code} {
-      allow read: if true;
+      /* الدخول يقرأ وثيقة كود واحدة قبل تسجيل الدخول، فيبقى القراءة المباشرة مفتوحة.
+         أما سرد الجدول كله (list) فلا: كان أي زائر يستطيع تعداد أكواد الممرضات. */
+      allow get: if true;
+      allow list: if signedIn();
       allow write: if isHead();
     }
 
@@ -83,7 +86,7 @@ service cloud.firestore {
     match /days/{dateKey} {
       allow read: if signedIn();
       allow create, delete: if isHead() && !dayLocked(dateKey);
-      allow update: if !dayLocked(dateKey) && (isHead() || supOnly() || swapApplies(dateKey) || supervisorAppend());
+      allow update: if !dayLocked(dateKey) && (isHead() || supOnly() || swapApplies(dateKey) || supervisorAppend() || supervisorRemove());
     }
 
     /* المشرفة تضيف ممرضة واحدة إلى وردية قائمة، ولا تغيّر أي شيء آخر */
@@ -92,7 +95,16 @@ service cloud.firestore {
       return isSupervisor()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['supervisor', 'supUpdatedAt', 'supUpdatedBy']);
     }
-    function supervisorAppend() {
+      /* supervisor removes exactly one nurse from one shift on an unlocked day: shift arrays only, no add, no other field */
+  function supervisorRemove() {
+    return isSupervisor()
+      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['day', 'night', 'updatedAt', 'updatedBy'])
+      && resource.data.day.toSet().hasAll(request.resource.data.day.toSet())
+      && resource.data.night.toSet().hasAll(request.resource.data.night.toSet())
+      && (resource.data.day.toSet().difference(request.resource.data.day.toSet()).size()
+        + resource.data.night.toSet().difference(request.resource.data.night.toSet()).size()) == 1;
+  }
+function supervisorAppend() {
       return isSupervisor()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['day', 'night', 'updatedAt', 'updatedBy'])
         && request.resource.data.day.toSet().hasAll(resource.data.day.toSet())
@@ -326,3 +338,4 @@ service cloud.firestore {
     }
   }
 }
+

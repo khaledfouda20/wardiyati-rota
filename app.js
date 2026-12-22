@@ -101,6 +101,22 @@
     if (ph) return '<span class="' + cls + '"><img src="' + esc(ph) + '" alt=""></span>';
     return '<span class="' + cls + '">' + esc(initials(n.name)) + '</span>';
   }
+  /* أسماء العرض: «مشرفة 1» و«ممرضة 91» تُعرض بصيغة محايدة، والمخزَّن لا يُمس.
+     بمجرد إدخال اسم حقيقي يحل هو مكان الصيغة تلقائياً. */
+  var AR_D = ['\u0660', '\u0661', '\u0662', '\u0663', '\u0664', '\u0665', '\u0666', '\u0667', '\u0668', '\u0669'];
+  function neutralName(name, code) {
+    var s = String(name || '');
+    var m = s.match(/^\u0645\u0634\u0631\u0641\u0629\s*([0-9]+)$/);
+    if (m) {
+      var num = m[1].split('').map(function (c) { return AR_D[+c] || c; }).join('');
+      return '\u0645\u0634\u0631\u0641/\u0629 ' + num;
+    }
+    if (/^\u0645\u0645\u0631\u0636\u0629\s*[0-9]+$/.test(s)) {
+      return '\u0645\u0645\u0631\u0636/\u0629' + (code ? ' ' + code : '');
+    }
+    return s;
+  }
+
   function dayOf(k) { return state.assignments[k] || H.emptyDay(); }
   function myShiftOn(k, nurseId) {
     var list = shiftsOn(k, nurseId);
@@ -1596,11 +1612,12 @@
     var day = dayOf(sel);
     var aq = (state.adminQ || '').trim().toLowerCase();
     var wkH = adminWeekHours(sel);
+    var blocksFor = (state.role === 'supervisor') ? ['day', 'night'] : ORDER;
     var matchN = function (n) {
       if (!aq) return true;
       return n.name.indexOf(aq) !== -1 || String(n.code || '').toLowerCase().indexOf(aq) !== -1;
     };
-    return ORDER.map(function (t) {
+    return blocksFor.map(function (t) {
       var list = day[t];
       var need = D.REQUIREMENT[t];
       var okCls = list.length >= need ? 'ok' : 'short';
@@ -1644,14 +1661,61 @@
     }).join('');
   }
 
-  function renderAdmin() {
-    if (state.role === 'supervisor') {
-      $('#view-admin').innerHTML = '<div class="card">' +
-        '<div class="sec-head"><span class="sec-title">الإدارة</span><span class="sec-note">مشرفة</span></div>' +
-        '<button type="button" class="btn btn-ghost" data-action="qv" data-view="staff" style="width:100%;min-height:44px">الزملاء وإدارة الفريق</button>' +
-        '</div>';
-      return;
+  function canEditRota() { return state.role === 'head' || state.role === 'supervisor'; }
+
+  /* شاشة المشرفة: لوحة العدالة وإسناد الورديات. بلا إعدادات قسم، بلا حسابات، بلا نشر. */
+  function renderAdminSup() {
+    var mi = monthInfo(), days = monthDays();
+    if (!state.adminDay || state.adminDay.slice(0, 7) !== H.key(mi.y, mi.m, 1).slice(0, 7)) {
+      state.adminDay = H.key(mi.y, mi.m, Math.min(D.TODAY.d, days));
     }
+    var sel = state.adminDay;
+    var strip = '';
+    for (var d = 1; d <= days; d++) {
+      var k = H.key(mi.y, mi.m, d);
+      var st = dayStatus(k);
+      var cls = 'chip-day';
+      if (st.full) cls += ' full'; else if (st.any) cls += ' part';
+      if (k === sel) cls += ' sel';
+      if (isToday(k)) cls += ' today';
+      strip += '<button type="button" class="' + cls + '" data-action="pick-day" data-key="' + k + '">' +
+        '<span class="d-num num">' + d + '</span>' +
+        '<span class="d-dow">' + SHORT_DOW[H.parseKey(k).getDay()] + '</span>' +
+        '<span class="d-bar"></span></button>';
+    }
+    $('#view-admin').innerHTML =
+      '<div class="card card-tight" style="margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:10px">' +
+        '<span class="sec-title">إدارة الفريق</span>' +
+        '<button type="button" class="btn btn-ghost" data-action="qv" data-view="staff" style="min-height:34px;font-size:12px">الزملاء</button>' +
+      '</div>' +
+      fairnessCard() +
+      '<div class="card card-tight" style="margin-bottom:10px">' +
+        '<div class="sec-head"><span class="sec-title">إعداد التوزيع</span>' +
+        '<span class="sec-note">اضغط على الاسم لإضافته أو إزالته</span></div>' +
+        '<div class="day-strip" id="dayStrip">' + strip + '</div>' +
+      '</div>' +
+      '<div class="card" style="margin-bottom:10px">' +
+        '<div class="sec-head"><span class="sec-title">' + fmtLong(sel) + '</span>' +
+        '<span class="sec-note">' + (isLocked(sel) ? 'يوم منتهٍ — للقراءة فقط' : 'التعديل مباشر') + '</span></div>' +
+        '<div class="search-row"><input class="f-in" id="adminSearch" type="search" placeholder="ابحثي بالاسم أو الكود لإضافتها…" value="' + esc(state.adminQ || '') + '">' +
+        '<div class="small muted" style="margin:6px 2px 0">اضغطي على الاسم لإضافته أو إزالته · <b class="num">' + D.STAFF.length + '</b> ممرضة</div></div>' +
+        '<div id="adminBlocks">' + adminBlocksHTML(sel) + '</div>' +
+      '</div>';
+    var ai = $('#adminSearch');
+    if (ai) {
+      ai.addEventListener('input', function () {
+        state.adminQ = ai.value;
+        var box = $('#adminBlocks');
+        if (box) box.innerHTML = adminBlocksHTML(state.adminDay);
+        else renderAdminSup();
+      });
+    }
+    var chip = $('#dayStrip [data-key="' + sel + '"]');
+    if (chip && chip.scrollIntoView) { try { chip.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) { } }
+  }
+
+  function renderAdmin() {
+    if (state.role === 'supervisor') { renderAdminSup(); return; }
     if (state.role !== 'head') { $('#view-admin').innerHTML = ''; return; }
     var mi = monthInfo(), days = monthDays();
     if (!state.adminDay || state.adminDay.slice(0, 7) !== H.key(mi.y, mi.m, 1).slice(0, 7)) {
@@ -3429,7 +3493,7 @@
   }
 
   function toggleNurse(k, type, nurseId) {
-    if (state.role !== 'head') return;
+    if (!canEditRota()) return;
     if (offlineBlocked()) return;
     if (!guardLocked(k)) return;
     var cur = state.assignments[k] || H.emptyDay();
@@ -3442,7 +3506,7 @@
   }
 
   function applyToggle(k, type, nurseId) {
-    if (state.role !== 'head') return;
+    if (!canEditRota()) return;
     if (offlineBlocked()) return;
     if (!guardLocked(k)) return;
     var day = state.assignments[k] || H.emptyDay();
@@ -3459,13 +3523,18 @@
     }
 
     state.assignments[k] = next;
-    state.dayStatus[k] = 'draft';
-    if (state.drafts.indexOf(k) === -1) state.drafts.push(k);
+    var asHead = (state.role === 'head');
+    if (asHead) {
+      state.dayStatus[k] = 'draft';
+      if (state.drafts.indexOf(k) === -1) state.drafts.push(k);
+    }
     renderHeader();
     renderAdmin();
 
-    var payload = { status: 'draft', updatedAt: nowTs(), updatedBy: state.uid };
-    ORDER.forEach(function (t) { payload[t] = next[t] || []; });
+    /* المشرفة لا تنشر: كتابتها لا تلمس حالة اليوم */
+    var payload = { updatedAt: nowTs(), updatedBy: state.uid };
+    if (asHead) payload.status = 'draft';
+    payload[type] = next[type] || [];
     dayRef(k).set(payload, { merge: true }).catch(fail);
   }
 
@@ -3694,6 +3763,7 @@
         var ab = $('#adminBlocks'); if (ab) ab.innerHTML = adminBlocksHTML(state.adminDay);
         break;
       case 'fair-all': FAIR_ALL = !FAIR_ALL; renderAdmin(); break;
+      case 'fair-toggle': FAIR_OPEN = !FAIR_OPEN; renderAdmin(); break;
       case 'cancel-ask': openCancelSheet(key, type); break;
       case 'cancel-send': sendCancel(key, type); break;
       case 'cancel-approve': approveCancel(id); break;
@@ -3898,7 +3968,7 @@
   }
 
   /* لوحة العدالة: جدول واحد مرتّب بالساعات، والأطراف أولاً. الحساب كما هو في ledgerRow. */
-  var FAIR_ALL = false;
+  var FAIR_ALL = false, FAIR_OPEN = false;
   function fairnessCard() {
     var mi = monthInfo();
     var mk = monthKeysOf(mi.y, mi.m), yk = ytdKeys();
@@ -3906,6 +3976,16 @@
       return { n: n, m: ledgerRow(n.id, mk), y: ledgerRow(n.id, yk) };
     });
     rows.sort(function (a, b) { return b.m.hours - a.m.hours; });
+    /* مغلقة افتراضياً: سطر واحد، وتُفتح بالضغط وتُغلق بالضغط */
+    if (!FAIR_OPEN) {
+      var hi = rows.length ? rows[0].m.hours : 0, lo = rows.length ? rows[rows.length - 1].m.hours : 0;
+      return '<div class="card card-tight" style="margin-bottom:10px;padding:0">' +
+        '<button type="button" class="fair-toggle" data-action="fair-toggle">' +
+          '<span class="fair-tt">لوحة العدالة</span>' +
+          '<span class="fair-ts">' + MONTH_NAMES[mi.m - 1] + ' · <span class="num">' + rows.length + '</span> ممرضة · أعلى <span class="num">' + hi + '</span> ساعة · أقل <span class="num">' + lo + '</span></span>' +
+          '<span class="sb-chev">▸</span>' +
+        '</button></div>';
+    }
     var list = FAIR_ALL ? rows : rows.slice(0, 10).concat(rows.length > 10 ? rows.slice(-10) : []);
     var body = list.map(function (r) {
       return '<tr><td class="ft-n">' + esc(r.n.name.split(' ').slice(0, 2).join(' ')) + '</td>' +
@@ -3926,6 +4006,7 @@
         ? '<button type="button" class="btn btn-ghost btn-block" style="margin-top:8px;min-height:36px;font-size:12px" data-action="fair-all">' +
           (FAIR_ALL ? 'اعرض الأطراف فقط' : 'عرض الكل (' + rows.length + ')') + '</button>'
         : '') +
+      '<button type="button" class="btn btn-ghost btn-block" style="margin-top:6px;min-height:34px;font-size:12px" data-action="fair-toggle">إغلاق</button>' +
       '</div>';
   }
 
@@ -5342,6 +5423,7 @@
       snap.forEach(function (doc) {
         var v = doc.data();
         v.id = doc.id;
+        v.name = neutralName(v.name, v.code || v.id);
         if (v.role === 'head') head = v;
         else if (v.role === 'supervisor') sups.push(v);
         else list.push(v);
