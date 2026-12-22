@@ -2239,6 +2239,7 @@
   }
   function dutyName(code) { return code ? nurseById(code).name : ''; }
   function dutyRowHTML(k, t, canEdit) {
+    if (t !== 'day' && t !== 'night') return '';   /* المشرفة على الورديتين الأساسيتين فقط */
     var code = dutyOf(k, t);
     var nm = code ? esc(dutyName(code)) : 'غير محددة';
     var inner = '<span class="sb-badge" style="width:22px;height:22px;flex:0 0 22px;font-size:10px;background:#7c3aed">م</span>' +
