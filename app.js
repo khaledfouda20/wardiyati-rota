@@ -199,10 +199,27 @@
       else whoAv.textContent = initials(me.name);
     }
     var nb = $('#notifBadge');
-    if (nb) { nb.hidden = !(state.notifUnread > 0); nb.textContent = state.notifUnread; }
+    if (nb) {
+      nb.hidden = !(state.notifUnread > 0);
+      nb.textContent = state.notifUnread > 99 ? '99+' : state.notifUnread;
+    }
+    var notifButton = $('[data-action="open-notifs"]');
+    if (notifButton) {
+      var notifLabel = state.notifUnread > 0
+        ? 'التنبيهات، ' + state.notifUnread + ' غير مقروء'
+        : 'التنبيهات';
+      notifButton.setAttribute('aria-label', notifLabel);
+      notifButton.setAttribute('title', notifLabel);
+    }
     var cb = $('#chatBadge');
     var chatTotal = (state.chatUnread || 0) + dmUnreadTotal();
-    if (cb) { cb.hidden = !(chatTotal > 0); cb.textContent = chatTotal; }
+    if (cb) {
+      cb.hidden = !(chatTotal > 0);
+      cb.textContent = chatTotal > 99 ? '99+' : chatTotal;
+      var chatTab = cb.closest('.tab');
+      if (chatTab) chatTab.setAttribute('aria-label',
+        chatTotal > 0 ? 'المحادثة، ' + chatTotal + ' غير مقروء' : 'المحادثة');
+    }
     var mi = monthInfo();
     $('#monthLabel').textContent = MONTH_NAMES[mi.m - 1] + ' ' + mi.y;
     var drafts = state.drafts.length;
@@ -622,9 +639,9 @@
   }
 
 
-  /* ---------- السمة: داكنة افتراضياً ---------- */
+  /* ---------- السمة: فاتحة افتراضياً، مع حفظ اختيار المستخدم ---------- */
   (function () {
-    var t = 'dark';
+    var t = 'light';
     try { t = localStorage.getItem('rota-theme') || 'light'; } catch (e) {}
     document.documentElement.setAttribute('data-theme', t);
     window.__setTheme = function (v) {
@@ -3958,6 +3975,7 @@
       case 'ics-download': downloadIcs(); break;
       case 'ics-google': googleCalLink(); break;
       case 'mark-all-read': markNotifsRead(); break;
+      case 'notif-read': markNotifRead(id); break;
       case 'pen-new': openPenSheet(null, null); break;
       case 'pen-edit': openPenSheet(id, null); break;
       case 'pen-type': pickPenType(type); break;
@@ -4215,7 +4233,7 @@
         state.notifs = out;
         state.notifUnread = out.filter(function (n) { return !n.read; }).length;
         renderHeader();
-        if ($('#notifList')) paintNotifs();
+        if ($('#notifList')) { paintNotifs(); syncNotifSheet(); }
       }, function (e) { if (window.console) console.error(e); });
   }
   function paintNotifs() {
@@ -4228,7 +4246,8 @@
         '<span class="notif-ico">' + notifIcon(n.type) + '</span>' +
         '<span class="notif-tx"><span class="notif-text">' + esc(n.text) + '</span>' +
         '<span class="notif-meta">' + esc(n.fromName || '') + ' · <span class="num">' + notifTime(n.createdAt) + '</span></span></span>' +
-        (n.read ? '' : '<span class="notif-dot"></span>') + '</div>';
+        (n.read ? '' : '<button type="button" class="notif-read" data-action="notif-read" data-id="' +
+          esc(n.id) + '" aria-label="تعليم التنبيه كمقروء">تعليم كمقروء</button>') + '</div>';
     }).join('');
   }
   /* ---------- تصدير الورديات إلى تقويم الهاتف ---------- */
@@ -4428,16 +4447,36 @@
   function openNotifs() {
     openSheet(sheetHead('التنبيهات', state.notifUnread ? (state.notifUnread + ' غير مقروء') : 'كلها مقروءة') +
       '<div id="notifList" class="notif-list"></div>' +
-      '<button type="button" class="btn btn-ghost btn-block" style="margin-top:10px" data-action="mark-all-read">تعليم الكل كمقروء</button>');
+      '<button type="button" class="btn btn-ghost btn-block" id="notifMarkAll" style="margin-top:10px" data-action="mark-all-read"></button>');
     paintNotifs();
-    markNotifsRead();
+    syncNotifSheet();
+  }
+  function syncNotifSheet() {
+    var sub = $('#sheet .sheet-sub');
+    if (sub) sub.textContent = state.notifUnread ? state.notifUnread + ' غير مقروء' : 'كلها مقروءة';
+    var markAll = $('#notifMarkAll');
+    if (markAll) {
+      markAll.hidden = !state.notifUnread;
+      markAll.textContent = 'تعليم الكل كمقروء (' + state.notifUnread + ')';
+    }
+  }
+  function markNotifRead(id) {
+    var notif = (state.notifs || []).filter(function (n) { return n.id === id && !n.read; })[0];
+    if (!notif) return;
+    db.collection(NOTIFS).doc(id).update({ read: true }).catch(function (e) {
+      if (window.console) console.error(e);
+      toast('تعذّر تحديث التنبيه');
+    });
   }
   function markNotifsRead() {
     var unread = (state.notifs || []).filter(function (n) { return !n.read; });
     if (!unread.length) return;
     var batch = db.batch();
     unread.forEach(function (n) { batch.update(db.collection(NOTIFS).doc(n.id), { read: true }); });
-    batch.commit().catch(function (e) { if (window.console) console.error(e); });
+    batch.commit().catch(function (e) {
+      if (window.console) console.error(e);
+      toast('تعذّر تحديث التنبيهات');
+    });
   }
 
   /* ---------- المحادثة ---------- */

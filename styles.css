@@ -583,6 +583,11 @@ html[data-theme="light"] :root{
 .notif-text{font-size:12.5px;font-weight:700;color:var(--solid-ink)}
 .notif-meta{font-size:10.5px;color:var(--solid-ink-3)}
 .notif-dot{flex:0 0 auto;width:8px;height:8px;border-radius:50%;background:#0f766e;margin-top:5px}
+.notif-read{flex:0 0 auto;align-self:center;min-height:32px;padding:0 9px;border-radius:999px;
+  background:rgba(15,118,110,.10);border:1px solid rgba(15,118,110,.22);
+  color:#0b625a;font-family:inherit;font-size:10px;font-weight:700;line-height:1.2;white-space:nowrap}
+.notif-read:active{transform:scale(.96)}
+html[data-theme="dark"] .notif-read{background:rgba(80,217,201,.12);border-color:rgba(80,217,201,.24);color:#9df0e3}
 
 /* مشرفة اليوم */
 .sup-sec{margin:0 0 12px;border:1px solid #dbe3ee;border-radius:14px;padding:10px;background:#fff}
@@ -1847,6 +1852,7 @@ html[data-theme="dark"] .tabbar .tab.is-active{background:rgba(255,255,255,.16) 
 html[data-theme="dark"] .tabbar .tab.is-active .tab-lbl{color:#f2f6ff !important}
 .tabbar .tab.is-active .tab-ico svg{width:19px;height:19px}
 .tabbar .tab:active{transform:scale(.94) !important}
+.tabbar .tab:focus-visible,.app-header .bell:focus-visible{outline:2px solid #2c8296;outline-offset:3px}
 .tabbar .tab .tab-badge{position:absolute;top:6px;inset-inline-end:8px}
 .tabbar .tab{position:relative}
 
@@ -2533,6 +2539,122 @@ html[data-theme="light"] .gate-card{
   border:.5px solid rgba(255,255,255,.85) !important;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.95),0 24px 60px -30px rgba(21,34,56,.45) !important;
 }
+
+/* مشهد نهاري مستوحى من مرجع Liquid Glass */
+html[data-theme="light"] #bgfx{
+  background-color:#b9dbe8 !important;
+  background-image:linear-gradient(180deg,rgba(219,240,250,.08),rgba(18,54,39,.10)),url("liquid-landscape.svg?v=1") !important;
+  background-repeat:no-repeat !important;
+  background-size:cover !important;
+  background-position:center 48% !important;
+}
+html[data-theme="light"] #bgfx::before{
+  background:linear-gradient(180deg,rgba(228,245,251,.16),transparent 34%,rgba(15,48,37,.06)) !important;
+  filter:none !important;
+  opacity:1 !important;
+  animation:none !important;
+}
+html[data-theme="light"] #bgfx::after{opacity:0 !important}
+html[data-theme="light"] #bgfx .orb{display:none !important}
+
+html[data-theme="light"] body .app-header{
+  background:linear-gradient(180deg,rgba(226,243,250,.36),rgba(230,243,248,.16)) !important;
+  -webkit-backdrop-filter:blur(20px) saturate(180%) !important;
+  backdrop-filter:blur(20px) saturate(180%) !important;
+  border-bottom:1px solid rgba(255,255,255,.58) !important;
+  box-shadow:0 10px 24px -20px rgba(17,48,68,.65) !important;
+}
+html[data-theme="light"] body .app-header .bell{
+  color:#1e3d53 !important;
+  background:rgba(255,255,255,.34) !important;
+  border-color:rgba(255,255,255,.78) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.95),0 5px 14px rgba(23,61,79,.12) !important;
+}
+html[data-theme="light"] body .month-bar,
+html[data-theme="light"] body .who{
+  background:linear-gradient(145deg,rgba(248,253,255,.48),rgba(221,241,249,.24)) !important;
+  border:1px solid rgba(255,255,255,.82) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.98),0 10px 24px -18px rgba(20,54,76,.58) !important;
+  -webkit-backdrop-filter:blur(24px) saturate(175%) !important;
+  backdrop-filter:blur(24px) saturate(175%) !important;
+}
+html[data-theme="light"] body .card,
+html[data-theme="light"] body .card-tight,
+html[data-theme="light"] body #view-home .dcard,
+html[data-theme="light"] body #view-home .dash-hero{
+  background:linear-gradient(148deg,rgba(244,251,255,.40),rgba(237,249,252,.22) 54%,rgba(255,255,255,.17)) !important;
+  border:1px solid rgba(255,255,255,.80) !important;
+  border-radius:27px !important;
+  box-shadow:inset 0 1.5px 0 rgba(255,255,255,.96),inset 0 -1px 0 rgba(255,255,255,.24),
+             0 18px 34px -24px rgba(18,48,63,.68) !important;
+  -webkit-backdrop-filter:blur(18px) saturate(190%) !important;
+  backdrop-filter:blur(18px) saturate(190%) !important;
+}
+html[data-theme="light"] body #view-home .dcard.feature{
+  background:linear-gradient(145deg,rgba(235,249,255,.48),rgba(215,240,247,.29) 58%,rgba(255,255,255,.22)) !important;
+}
+html[data-theme="light"] body #view-home .dash-name,
+html[data-theme="light"] body #view-home .dc-num,
+html[data-theme="light"] body #view-home .dc-lbl,
+html[data-theme="light"] body #view-home .sec-title{color:#10283b !important}
+html[data-theme="light"] body #view-home .dash-hi,
+html[data-theme="light"] body #view-home .dash-date,
+html[data-theme="light"] body #view-home .dc-sub,
+html[data-theme="light"] body #view-home .sec-note{color:#314d61 !important}
+html[data-theme="light"] body #view-home .dc-ico{
+  background:rgba(255,255,255,.42) !important;
+  border-color:rgba(255,255,255,.72) !important;
+  color:#254960 !important;
+  box-shadow:inset 0 1px rgba(255,255,255,.9),0 4px 12px rgba(22,59,76,.12) !important;
+}
+html[data-theme="light"] body #view-home .dc-tag{
+  background:rgba(255,255,255,.42) !important;
+  border-color:rgba(255,255,255,.72) !important;
+  color:#29475a !important;
+}
+html[data-theme="light"] body #view-home .dc-bar{
+  background:rgba(255,255,255,.40) !important;
+  box-shadow:inset 0 1px 3px rgba(25,57,70,.18) !important;
+}
+html[data-theme="light"] body #view-home .dbar,
+html[data-theme="light"] body #view-home .dcell{
+  border:1px solid rgba(255,255,255,.56) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.66),0 4px 10px rgba(25,57,70,.08) !important;
+}
+html[data-theme="light"] body .tabbar{
+  background:
+    radial-gradient(120% 90% at 50% 0%,rgba(255,255,255,.48),transparent 62%),
+    linear-gradient(155deg,rgba(226,243,248,.34),rgba(221,241,245,.18)) !important;
+  border:1px solid rgba(255,255,255,.76) !important;
+  box-shadow:inset 0 2px 2px rgba(255,255,255,.98),inset 0 -2px 5px rgba(255,255,255,.40),
+             0 20px 42px -18px rgba(12,39,50,.48) !important;
+  -webkit-backdrop-filter:blur(28px) saturate(190%) !important;
+  backdrop-filter:blur(28px) saturate(190%) !important;
+}
+html[data-theme="light"] body .tab{color:#17394a !important}
+html[data-theme="light"] body .tab .tab-ico svg{filter:drop-shadow(0 1px 1px rgba(255,255,255,.85))}
+html[data-theme="light"] body .tab-lbl{text-shadow:0 1px 2px rgba(255,255,255,.9) !important}
+html[data-theme="light"] body .tab.is-active{
+  color:#102b3c !important;
+  background:linear-gradient(145deg,rgba(255,255,255,.88),rgba(244,252,255,.58)) !important;
+  border-color:rgba(255,255,255,.94) !important;
+  box-shadow:inset 0 1px 0 #fff,0 5px 16px rgba(27,65,81,.16) !important;
+}
+@media (max-width:520px){
+  html[data-theme="light"] body .tab:not(.is-active) .tab-lbl{font-size:0 !important;line-height:0 !important}
+  html[data-theme="light"] body .tab:not(.is-active){flex:0 0 38px}
+  html[data-theme="light"] body .tab.is-active{flex:1 1 auto}
+  html[data-theme="light"] body .tabbar{width:min(96%,600px) !important;gap:3px !important}
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  html[data-theme="light"] body .card,
+  html[data-theme="light"] body .card-tight,
+  html[data-theme="light"] body #view-home .dcard,
+  html[data-theme="light"] body #view-home .dash-hero{background:rgba(239,249,252,.88) !important}
+}
+@media (prefers-reduced-motion:reduce){
+  html[data-theme="light"] #bgfx{transform:none !important}
+}
 html[data-theme="dark"] .gate-card{
   background:
     radial-gradient(120% 90% at 0% 0%,rgba(255,255,255,.12),rgba(255,255,255,0) 55%),
@@ -3183,3 +3305,19 @@ html[data-theme="light"] .duty-mine{background:rgba(124,58,237,.09);border-color
 .stat.t-duty .stat-num{color:#a78bfa}
 html[data-theme="light"] .stat.t-duty .stat-num{color:#6d28d9}
 .sup-duty-table td{padding:4px 2px}
+
+/* تثبيت المشهد النهاري بعد قواعد السمات المتأخرة */
+html[data-theme="light"] body #bgfx{
+  background:linear-gradient(180deg,rgba(219,240,250,.08),rgba(18,54,39,.10)),url("liquid-landscape.svg?v=1") center 48% / cover no-repeat !important;
+  background-color:#b9dbe8 !important;
+}
+html[data-theme="light"] body #bgfx::before{
+  background:linear-gradient(180deg,rgba(228,245,251,.16),transparent 34%,rgba(15,48,37,.06)) !important;
+  filter:none !important;
+  opacity:1 !important;
+  animation:none !important;
+}
+html[data-theme="light"] body #bgfx::after{opacity:0 !important}
+html[data-theme="light"] body #bgfx .orb{display:none !important}
+html[data-theme="light"] body #view-home .dcard.t-ok .dc-num{color:#0f766e !important}
+html[data-theme="light"] body #view-home .dcard.t-warn .dc-num{color:#b45309 !important}

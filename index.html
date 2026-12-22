@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ar" dir="rtl" data-theme="dark">
+<html lang="ar" dir="rtl" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="robots" content="noindex,nofollow">
 <title>عندنا شفت – قسم التمريض</title>
-<link rel="stylesheet" href="styles.css?v=121">
+<link rel="stylesheet" href="styles.css?v=124">
 </head>
 <body>
 
@@ -127,7 +127,7 @@
     </button>
     <button class="bell" type="button" data-action="open-notifs" aria-label="التنبيهات">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 1 0-12 0c0 5-2 6-2 6h16s-2-1-2-6"/><path d="M10.5 20a2 2 0 0 0 3 0"/></svg>
-      <span class="bell-badge" id="notifBadge" hidden>0</span>
+      <span class="bell-badge" id="notifBadge" aria-live="polite" aria-atomic="true" hidden>0</span>
     </button>
     <button class="who" type="button" data-action="open-account" aria-haspopup="dialog">
       <span class="who-avatar" id="whoAvatar">؟</span>
@@ -166,19 +166,19 @@
 </main>
 
 <nav class="tabbar" id="appNav" aria-label="التنقل" hidden>
-  <button class="tab is-active" aria-current="page" type="button" data-tab="home">
+  <button class="tab is-active" aria-current="page" type="button" data-tab="home" aria-label="الرئيسية">
     <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 10.7 12 3.9l8.6 6.8"/><path d="M5.7 9.7V20h12.6V9.7"/><path d="M10 20v-4.3h4V20"/></svg></span><span class="tab-lbl">الرئيسية</span>
   </button>
-  <button class="tab" type="button" data-tab="dist">
+  <button class="tab" type="button" data-tab="dist" aria-label="التوزيعة">
     <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.3" y="4.4" width="17.4" height="15.2" rx="3.2"/><path d="M3.3 9.4h17.4"/><path d="M9.6 9.4v10.2"/></svg></span><span class="tab-lbl">التوزيعة</span>
   </button>
-  <button class="tab" type="button" data-tab="chat">
+  <button class="tab" type="button" data-tab="chat" aria-label="المحادثة">
     <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 6.6h14.8v8.9h-8.1l-4 3.1v-3.1H4.6z"/></svg></span><span class="tab-lbl">المحادثة</span><span class="tab-badge" id="chatBadge" hidden>0</span>
   </button>
-  <button class="tab" type="button" data-tab="account">
+  <button class="tab" type="button" data-tab="account" aria-label="حسابي">
     <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.4" r="3.4"/><path d="M5.4 19.8c0-3.2 2.9-5.4 6.6-5.4s6.6 2.2 6.6 5.4"/></svg></span><span class="tab-lbl">حسابي</span>
   </button>
-  <button class="tab" type="button" data-tab="admin">
+  <button class="tab" type="button" data-tab="admin" aria-label="الإدارة">
     <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.4h16"/><path d="M4 12h16"/><path d="M4 16.6h16"/><circle cx="9" cy="7.4" r="1.9"/><circle cx="15" cy="12" r="1.9"/><circle cx="8" cy="16.6" r="1.9"/></svg></span><span class="tab-lbl">الإدارة</span>
   </button>
 </nav>
@@ -208,6 +208,6 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="data.js?v=22"></script>
 <script>window.PUSH_APP_ID="0f078c00-ae9e-40f1-99de-e39220d0ae2f";</script>
-  <script src="app.js?v=128"></script>
+  <script src="app.js?v=129"></script>
 </body>
 </html>
