@@ -113,7 +113,7 @@ service cloud.firestore {
       && dutyValueOk(request.resource.data.get('dutyNight', ''));
   }
   function dutyValueOk(v) {
-    return v == '' || (v is string && v.size <= 40
+    return v == '' || (v is string && v.size() <= 40
       && exists(/databases/$(database)/documents/staff/$(v))
       && get(/databases/$(database)/documents/staff/$(v)).data.role == 'supervisor');
   }

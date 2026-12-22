@@ -5492,7 +5492,7 @@
         var A = {}, S = {}, drafts = [];
         snap.forEach(function (doc) {
           var v = doc.data();
-          A[doc.id] = { supervisor: v.supervisor || '' };
+          A[doc.id] = { supervisor: v.supervisor || '', dutyDay: v.dutyDay || '', dutyNight: v.dutyNight || '' };
           ORDER.forEach(function (t) { A[doc.id][t] = v[t] || []; });
           S[doc.id] = v.status || 'published';
           if (S[doc.id] === 'draft') drafts.push(doc.id);
