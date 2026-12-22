@@ -2817,6 +2817,11 @@
   function pendingWishes() {
     return state.wishes.filter(function (w) { return w.status === 'pending'; });
   }
+  /* الجماعي يخصّ الشهر المعروض وحده: الزر يعرض عدد هذا الشهر فلا يقرّر غيره */
+  function monthPendingWishes(nurseId) {
+    var mk = monthKeyOf(monthInfo());
+    return pendingWishes().filter(function (w) { return w.nurseId === nurseId && w.month === mk; });
+  }
   function monthWishes() {
     var mk = monthKeyOf(monthInfo());
     var list = state.wishes.filter(function (w) { return w.month === mk; });
@@ -2828,8 +2833,9 @@
 
   function renderWish() {
     var mi = monthInfo();
-    var pending = pendingWishes();
     var list = monthWishes();
+    /* عدّاد الشهر المعروض فقط، وهو نفسه الذي تستخدمه أزرار القبول والرفض الجماعي */
+    var pending = list.filter(function (w) { return w.status === 'pending'; });
 
     var supSelf = isReviewer() && state.wishTab === 'mine';
     if (isReviewer() && !supSelf) {
@@ -2994,7 +3000,7 @@
   }
 
   function approveAllWishes(nurseId) {
-    var items = pendingWishes().filter(function (w) { return w.nurseId === nurseId; });
+    var items = monthPendingWishes(nurseId);
     if (!items.length) { toast('لا أيام بانتظار المراجعة'); return; }
     /* كل تاريخ مرة واحدة: نقرأ اليوم ثم نكتبه مع بقية الموافقات في دفعة واحدة */
     var byDate = {};
@@ -3037,7 +3043,7 @@
   }
 
   function openRejectAllSheet(nurseId) {
-    var items = pendingWishes().filter(function (w) { return w.nurseId === nurseId; });
+    var items = monthPendingWishes(nurseId);
     var n = nurseById(nurseId);
     openSheet(sheetHead('رفض كل أيام ' + esc(n.name), items.length + ' يوم بانتظار المراجعة') +
       '<label class="gate-lbl">سبب الرفض</label>' +
@@ -3050,7 +3056,7 @@
     var el = $('#rejReason');
     var reason = el ? el.value.trim().slice(0, 200) : '';
     if (!reason) { wishErr('اكتبي سبباً قصيراً'); return; }
-    var items = pendingWishes().filter(function (w) { return w.nurseId === nurseId; });
+    var items = monthPendingWishes(nurseId);
     var batch = db.batch();
     items.forEach(function (w) {
       batch.update(db.collection('wishes').doc(w.id), {
