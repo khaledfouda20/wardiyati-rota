@@ -667,7 +667,7 @@
     var first = H.key(mi.y, mi.m, 1);
     var offset = (H.parseKey(first).getDay() + 1) % 7; /* السبت = 0 */
 
-    var counts = { day: 0, night: 0 }, hours = 0;
+    var counts = { day: 0, night: 0 }, hours = 0, dutyCount = 0;
     var cells = '';
     for (var b = 0; b < offset; b++) cells += '<span class="day blank" aria-hidden="true"></span>';
 
@@ -675,18 +675,22 @@
       var k = H.key(mi.y, mi.m, d);
       var types = shiftsOn(k, me);
       var type = types.length ? types[0] : null;
+      var dutyT = dutyShiftOn(k, me);
       var cls = 'day';
       if (isToday(k)) cls += ' today';
       for (var ti = 0; ti < types.length; ti++) { counts[types[ti]]++; hours += SH[types[ti]].hours; }
       if (types.length) cls += ' worked';
+      if (dutyT) { cls += ' duty'; dutyCount++; }
       if (isDraft(k)) cls += ' draft';
       if (isLocked(k)) cls += ' locked';
       var inner = '<span class="day-num num">' + d + '</span>';
       if (isLocked(k)) inner += '<span class="lockglyph" aria-hidden="true">🔒</span>';
       for (var tj = 0; tj < types.length; tj++) inner += pill(types[tj]);
       if (types.length > 1) inner += '<span class="dupm">×2</span>';
+      if (dutyT) inner += '<span class="duty-pill" title="مشرفة الشفت">' + (dutyT === 'night' ? 'م·ل' : 'م·ن') + '</span>';
       cells += '<button type="button" class="' + cls + '" data-action="open-day" data-key="' + k +
-        '" aria-label="' + fmtLong(k) + (type ? ' — وردية ' + SH[type].label : '') + '">' + inner + '</button>';
+        '" aria-label="' + fmtLong(k) + (type ? ' — وردية ' + SH[type].label : '') +
+        (dutyT ? ' — مشرفة الشفت ' + SH[dutyT].label : '') + '">' + inner + '</button>';
     }
 
     var nowKey = todayKey();
@@ -695,7 +699,9 @@
     for (var i = 0; i < keys.length && upcoming.length < 4; i++) {
       if (keys[i] < nowKey) continue;
       var t = myShiftOn(keys[i], me);
-      if (t) upcoming.push({ k: keys[i], t: t });
+      var dt = dutyShiftOn(keys[i], me);
+      if (t) upcoming.push({ k: keys[i], t: t, duty: false });
+      else if (dt) upcoming.push({ k: keys[i], t: dt, duty: true });
     }
 
     var headNote = '';
@@ -724,6 +730,9 @@
         '<div class="stat t-day"><div class="stat-num num">' + counts.day + '</div><div class="stat-lbl">نهاري</div></div>' +
         '<div class="stat t-night"><div class="stat-num num">' + counts.night + '</div><div class="stat-lbl">ليلي</div></div>' +
         '<div class="stat"><div class="stat-num num">' + hours + '</div><div class="stat-lbl">ساعات</div></div>' +
+        (state.role === 'supervisor'
+          ? '<div class="stat t-duty"><div class="stat-num num">' + dutyCount + '</div><div class="stat-lbl">مشرفة الشفت</div></div>'
+          : '') +
       '</div>' +
       '<div class="card">' +
         '<div class="sec-head"><span class="sec-title">' + MONTH_NAMES[mi.m - 1] + ' ' + mi.y + '</span>' +
@@ -737,9 +746,9 @@
         '<span class="sec-note">' + upcoming.length + ' وردية</span></div>' +
         upcoming.map(function (u) {
           return '<button type="button" class="pick-row" data-action="open-day" data-key="' + u.k + '">' +
-            '<span class="pill t-' + u.t + '" style="width:26px;flex:0 0 26px">' + SH[u.t].short + '</span>' +
+            '<span class="pill t-' + u.t + '" style="width:26px;flex:0 0 26px">' + (u.duty ? 'م' : SH[u.t].short) + '</span>' +
             '<span class="pick-main"><span class="pick-t">' + fmtLong(u.k) + '</span>' +
-            '<span class="pick-s">' + SH[u.t].label + ' · <span class="num">' + timeLabel(u.t) + '</span>' +
+            '<span class="pick-s">' + (u.duty ? 'مشرفة الشفت · ' : '') + SH[u.t].label + ' · <span class="num">' + timeLabel(u.t) + '</span>' +
             (SH[u.t].overnight ? ' (حتى صباح اليوم التالي)' : '') + '</span></span>' +
             '<span class="pick-chev">›</span></button>';
         }).join('') + '</div>';
@@ -2210,6 +2219,24 @@
   /* ---------- مشرفة الشفت: واحدة لكل وردية، مستقلة عن الخمس عشرة ممرضة ---------- */
   function dutyField(t) { return (t === 'night') ? 'dutyNight' : 'dutyDay'; }
   function dutyOf(k, t) { var a = state.assignments[k]; return (a && a[dutyField(t)]) ? a[dutyField(t)] : ''; }
+  /* وردية المشرفة في يوم ما: 'day' أو 'night' أو null — مستقلة تماماً عن مصفوفتي الممرضات */
+  function dutyShiftOn(k, id) {
+    if (!id) return null;
+    var a = state.assignments[k];
+    if (!a) return null;
+    if (a.dutyDay === id) return 'day';
+    if (a.dutyNight === id) return 'night';
+    return null;
+  }
+  function dutyCountOf(id, keys) {
+    var n = 0;
+    (keys || []).forEach(function (k) {
+      var a = state.assignments[k]; if (!a) return;
+      if (a.dutyDay === id) n++;
+      if (a.dutyNight === id) n++;
+    });
+    return n;
+  }
   function dutyName(code) { return code ? nurseById(code).name : ''; }
   function dutyRowHTML(k, t, canEdit) {
     var code = dutyOf(k, t);
@@ -2245,7 +2272,10 @@
   }
 
   function openDay(k) {
-    var me = state.me, myType = myShiftOn(k, me);
+    var me = state.me, myType = myShiftOn(k, me), myDuty = dutyShiftOn(k, me);
+    var dutyBanner = myDuty
+      ? '<div class="duty-mine">أنتِ مشرفة الشفت لوردية <b>' + SH[myDuty].label + '</b> · <span class="num">' + timeLabel(myDuty) + '</span></div>'
+      : '';
     var secs = ORDER.map(function (t) {
       var list = dayOf(k)[t];
       var people = list.map(function (id) {
@@ -2271,7 +2301,7 @@
         ? '<button type="button" class="btn btn-ghost btn-block" style="margin-top:8px" data-action="unlock-day" data-key="' + k + '">فتح هذا اليوم للتعديل (مسجَّل)</button>'
         : '';
       openSheet(sheetHead(fmtLong(k), 'إجمالي <span class="num">' + assignedCount(k) + '</span> من <span class="num">' + requiredCount() + '</span> ممرضة') +
-        lockBanner(k) + secs + headUnlock);
+        dutyBanner + lockBanner(k) + secs + headUnlock);
       return;
     }
     if (myType) {
@@ -2285,7 +2315,7 @@
       : '';
 
     openSheet(sheetHead(fmtLong(k), 'إجمالي <span class="num">' + assignedCount(k) + '</span> من <span class="num">' + requiredCount() + '</span> ممرضة' +
-      (isDraft(k) ? ' · مسودة' : '')) + secs + actions + adminLink);
+      (isDraft(k) ? ' · مسودة' : '')) + dutyBanner + secs + actions + adminLink);
   }
 
   /* ---------- معالج طلب التبديل ---------- */
@@ -4049,7 +4079,27 @@
         ? '<button type="button" class="btn btn-ghost btn-block" style="margin-top:8px;min-height:36px;font-size:12px" data-action="fair-all">' +
           (FAIR_ALL ? 'اعرض الأطراف فقط' : 'عرض الكل (' + rows.length + ')') + '</button>'
         : '') +
+      supDutyTable(mk) +
       '<button type="button" class="btn btn-ghost btn-block" style="margin-top:6px;min-height:34px;font-size:12px" data-action="fair-toggle">إغلاق</button>' +
+      '</div>';
+  }
+
+  /* جدول منفصل لشفتات المشرفات: ليس ساعات ولا ليالي، فلا يُخلط في جدول الممرضات */
+  function supDutyTable(mk) {
+    var mi = monthInfo();
+    var sups = (D.SUPERVISORS || []);
+    if (!sups.length) return '';
+    var body = sups.map(function (s) {
+      var n = dutyCountOf(s.id, mk);
+      return '<tr><td class="ft-n">' + esc(String(s.name).split(' ').slice(0, 2).join(' ')) + '</td>' +
+        '<td class="num ft-h">' + n + '</td></tr>';
+    }).join('');
+    return '<div class="sup-duty-sec">' +
+      '<div class="sec-head" style="margin-top:14px"><span class="sec-title" style="font-size:12.5px">شفتات المشرفين</span>' +
+      '<span class="sec-note">' + MONTH_NAMES[mi.m - 1] + ' ' + mi.y + '</span></div>' +
+      '<table class="fair-table sup-duty-table"><thead><tr><th>المشرفة</th><th>شفتات</th></tr></thead>' +
+      '<tbody>' + body + '</tbody></table>' +
+      '<div class="fair-note" style="margin-top:6px">شفت واحدة تُحسب لكل يوم تكون فيه مشرفة الشفت، نهارياً أو ليلياً</div>' +
       '</div>';
   }
 

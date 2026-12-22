@@ -3171,3 +3171,15 @@ html[data-theme="light"] .duty-edit{color:#5a6880}
 .nn-duty{margin-top:8px;font-size:11.5px;color:var(--ink-3)}
 .nn-duty b{font-weight:800;color:inherit}
 html[data-theme="light"] .nn-duty{color:#5a6880}
+
+/* شفتات المشرفة: علامة في تقويمها، سطر في ورقة اليوم، وجدول صغير تحت لوحة العدالة */
+.duty-pill{display:inline-flex;align-items:center;justify-content:center;margin-top:3px;padding:1px 5px;border-radius:6px;
+  font-size:9px;font-weight:800;background:rgba(124,58,237,.30);color:#efe6ff;line-height:1.5}
+html[data-theme="light"] .duty-pill{background:rgba(124,58,237,.16);color:#4c1d95}
+.day.duty{border-color:rgba(124,58,237,.55)}
+.duty-mine{margin:0 0 10px;padding:9px 11px;border-radius:12px;background:rgba(124,58,237,.14);
+  border:1px solid rgba(124,58,237,.35);font-size:12px;line-height:1.5}
+html[data-theme="light"] .duty-mine{background:rgba(124,58,237,.09);border-color:rgba(124,58,237,.25);color:#3b1e6e}
+.stat.t-duty .stat-num{color:#a78bfa}
+html[data-theme="light"] .stat.t-duty .stat-num{color:#6d28d9}
+.sup-duty-table td{padding:4px 2px}
