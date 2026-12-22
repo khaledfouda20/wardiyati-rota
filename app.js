@@ -829,6 +829,7 @@
           '</div>' +
           '<div class="nn-when"><b>' + when + '</b><span>' + fmtShort(nx.k) + '</span></div>' +
         '</div>' +
+        '<div class="nn-duty">مشرفة الشفت: <b>' + (dutyOf(nx.k, nx.t) ? esc(dutyName(dutyOf(nx.k, nx.t))) : 'غير محددة') + '</b></div>' +
         (tps0.length > 1 ? '<div class="nn-note">عليك أكثر من وردية في هذا اليوم</div>' : '') +
         '<div class="nn-actions">' +
           '<button type="button" class="nn-btn" data-action="open-day" data-key="' + nx.k + '">تفاصيل اليوم</button>' +
@@ -1126,6 +1127,7 @@
             '<span class="sb-time num" style="display:block">' + timeLabel(t) + (SH[t].overnight ? ' (+1)' : '') + '</span></span>' +
             '<span class="sb-count ' + okCls + ' num">' + list.length + ' / ' + (need || '—') + '</span>' +
           '</div>' +
+          '<div class="duty-wrap">' + dutyRowHTML(sel, t, false) + '</div>' +
           '<div class="roster-list">' + (people || '<span class="small muted">لا يوجد تعيين</span>') + '</div>' +
         '</div>';
       }).join('');
@@ -1656,7 +1658,8 @@
           '<span class="sb-count ' + okCls + ' num">' + list.length + ' / ' + need + '</span>' +
           '<span class="sb-chev">' + (open ? '▾' : '▸') + '</span>' +
         '</button>' +
-        (open ? '<div class="an-grid">' + (assignedRows || '') + free + '</div>' : '') +
+        (open ? '<div class="duty-wrap">' + dutyRowHTML(sel, t, canEditRota()) + '</div>' +
+          '<div class="an-grid">' + (assignedRows || '') + free + '</div>' : '') +
       '</div>';
     }).join('');
   }
@@ -2204,6 +2207,43 @@
     }).catch(function (e) { if (window.console) console.error(e); toast('تعذّر الحفظ'); });
   }
 
+  /* ---------- مشرفة الشفت: واحدة لكل وردية، مستقلة عن الخمس عشرة ممرضة ---------- */
+  function dutyField(t) { return (t === 'night') ? 'dutyNight' : 'dutyDay'; }
+  function dutyOf(k, t) { var a = state.assignments[k]; return (a && a[dutyField(t)]) ? a[dutyField(t)] : ''; }
+  function dutyName(code) { return code ? nurseById(code).name : ''; }
+  function dutyRowHTML(k, t, canEdit) {
+    var code = dutyOf(k, t);
+    var nm = code ? esc(dutyName(code)) : 'غير محددة';
+    var inner = '<span class="sb-badge" style="width:22px;height:22px;flex:0 0 22px;font-size:10px;background:#7c3aed">م</span>' +
+      '<span class="small"><b>مشرفة الشفت</b></span>';
+    if (canEdit) {
+      return '<button type="button" class="duty-line' + (code ? ' on' : '') + '" data-action="duty-open" data-key="' + k + '" data-type="' + t + '">' +
+        inner + '<span class="duty-name">' + nm + '</span><span class="duty-edit">تغيير</span></button>';
+    }
+    return '<div class="duty-line' + (code ? ' on' : '') + '">' + inner + '<span class="duty-name">' + nm + '</span></div>';
+  }
+  function openDutySheet(k, t) {
+    if (!state.assignments[k]) { toast('لا توزيع لهذا اليوم بعد'); return; }
+    var cur = dutyOf(k, t);
+    var opts = [{ id: '', name: 'بدون مشرفة' }].concat((D.SUPERVISORS || []).map(function (s) { return { id: s.id, name: s.name }; }));
+    openSheet(sheetHead('مشرفة الشفت', fmtLong(k) + ' · ' + SH[t].label) +
+      opts.map(function (o) {
+        var on = (cur === o.id) || (!cur && !o.id);
+        return '<button type="button" class="pick-row' + (on ? ' on' : '') + '" data-action="duty-set" data-key="' + k + '" data-type="' + t + '" data-code="' + esc(o.id) + '">' + esc(o.name) + '</button>';
+      }).join(''));
+  }
+  function setDuty(k, t, code) {
+    var f = dutyField(t), payload = {};
+    payload[f] = code || '';
+    db.collection('days').doc(k).set(payload, { merge: true }).then(function () {
+      if (!state.assignments[k]) state.assignments[k] = H.emptyDay();
+      state.assignments[k][f] = code || '';
+      closeSheet();
+      toast(code ? 'تم تعيين مشرفة الشفت' : 'تم إلغاء مشرفة الشفت');
+      render();
+    }).catch(function (e) { if (window.console) console.error(e); toast('تعذّر الحفظ'); });
+  }
+
   function openDay(k) {
     var me = state.me, myType = myShiftOn(k, me);
     var secs = ORDER.map(function (t) {
@@ -2220,6 +2260,7 @@
           (SH[t].overnight ? ' (اليوم التالي)' : '') + '</span>' +
           '<span class="sec-note" style="margin-inline-start:auto">' + list.length + ' / ' + D.REQUIREMENT[t] + '</span>' +
         '</div>' +
+        '<div class="duty-wrap">' + dutyRowHTML(k, t, state.role === 'head' || state.role === 'supervisor') + '</div>' +
         '<div class="roster-list">' + (people || '<span class="small muted">لا يوجد تعيين</span>') + '</div>' +
       '</div>';
     }).join('');
@@ -3750,6 +3791,8 @@
       case 'dept-save': saveDeptSettings(); break;
       case 'sup-open': openSupSheet(key); break;
       case 'sup-set': setSup(key, t.getAttribute('data-code') || ''); break;
+      case 'duty-open': openDutySheet(key, t.getAttribute('data-type') || 'day'); break;
+      case 'duty-set': setDuty(key, t.getAttribute('data-type') || 'day', t.getAttribute('data-code') || ''); break;
       case 'edit-day':
         if (state.role !== 'head') { toast('التعديل متاح لرئيسة التمريض فقط'); break; }
         closeSheet(); state.adminDay = key; state.view = 'admin'; render(); window.scrollTo(0, 0);

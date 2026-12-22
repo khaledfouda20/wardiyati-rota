@@ -86,7 +86,7 @@ service cloud.firestore {
     match /days/{dateKey} {
       allow read: if signedIn();
       allow create, delete: if isHead() && !dayLocked(dateKey);
-      allow update: if !dayLocked(dateKey) && (isHead() || supOnly() || swapApplies(dateKey) || supervisorAppend() || supervisorRemove());
+      allow update: if !dayLocked(dateKey) && (isHead() || supOnly() || swapApplies(dateKey) || supervisorAppend() || supervisorRemove() || shiftDuty());
     }
 
     /* المشرفة تضيف ممرضة واحدة إلى وردية قائمة، ولا تغيّر أي شيء آخر */
@@ -103,6 +103,19 @@ service cloud.firestore {
       && resource.data.night.toSet().hasAll(request.resource.data.night.toSet())
       && (resource.data.day.toSet().difference(request.resource.data.day.toSet()).size()
         + resource.data.night.toSet().difference(request.resource.data.night.toSet()).size()) == 1;
+  }
+  /* مشرفة الشفت: حقل واحد فقط (نهاري أو ليلي)، لمشرفة أو رئيسة، وقيمته مشرفة موجودة أو فراغ */
+  function shiftDuty() {
+    return (isHead() || isSupervisor())
+      && (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['dutyDay'])
+          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['dutyNight']))
+      && dutyValueOk(request.resource.data.get('dutyDay', ''))
+      && dutyValueOk(request.resource.data.get('dutyNight', ''));
+  }
+  function dutyValueOk(v) {
+    return v == '' || (v is string && v.size <= 40
+      && exists(/databases/$(database)/documents/staff/$(v))
+      && get(/databases/$(database)/documents/staff/$(v)).data.role == 'supervisor');
   }
 function supervisorAppend() {
       return isSupervisor()
