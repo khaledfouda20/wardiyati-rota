@@ -91,7 +91,7 @@
     var parts = String(name).trim().split(/\s+/);
     return (parts[0] || '').charAt(0) + (parts[1] ? parts[1].charAt(0) : '');
   }
-  /* صورة الحساب محفوظة في سجل الكادر لكل ممرضة، وتُقرأ منه في الترويسة والمحادثة */
+  /* صورة الحساب محفوظة في سجل الكادر لكل عضو، وتُقرأ منه في الترويسة والمحادثة */
   function photoOf(id) {
     var n = nurseById(id);
     return (n && n.photo) ? n.photo : '';
@@ -101,7 +101,7 @@
     if (ph) return '<span class="' + cls + '"><img src="' + esc(ph) + '" alt=""></span>';
     return '<span class="' + cls + '">' + esc(initials(n.name)) + '</span>';
   }
-  /* أسماء العرض: «مشرفة 1» و«ممرضة 91» تُعرض بصيغة محايدة، والمخزَّن لا يُمس.
+  /* أسماء العرض: «إشراف 1» و«عضو 91» تُعرض بصيغة محايدة، والمخزَّن لا يُمس.
      بمجرد إدخال اسم حقيقي يحل هو مكان الصيغة تلقائياً. */
   var AR_D = ['\u0660', '\u0661', '\u0662', '\u0663', '\u0664', '\u0665', '\u0666', '\u0667', '\u0668', '\u0669'];
   function neutralName(name, code) {
@@ -109,10 +109,10 @@
     var m = s.match(/^\u0645\u0634\u0631\u0641\u0629\s*([0-9]+)$/);
     if (m) {
       var num = m[1].split('').map(function (c) { return AR_D[+c] || c; }).join('');
-      return '\u0645\u0634\u0631\u0641/\u0629 ' + num;
+      return 'إشراف ' + num;
     }
     if (/^\u0645\u0645\u0631\u0636\u0629\s*[0-9]+$/.test(s)) {
-      return '\u0645\u0645\u0631\u0636/\u0629' + (code ? ' ' + code : '');
+      return 'عضو' + (code ? ' ' + code : '');
     }
     return s;
   }
@@ -178,8 +178,12 @@
     var el = $('#toast');
     el.textContent = msg;
     el.classList.add('show');
+    document.body.classList.add('toast-on');
     clearTimeout(toast._t);
-    toast._t = setTimeout(function () { el.classList.remove('show'); }, 2200);
+    toast._t = setTimeout(function () {
+      el.classList.remove('show');
+      document.body.classList.remove('toast-on');
+    }, 2200);
   }
 
   /* ---------- الهيدر ---------- */
@@ -294,17 +298,17 @@
       return '<option value="' + l[0] + '"' + (l[0] === cur ? ' selected' : '') + '>' + l[1] + '</option>';
     }).join('');
     var badge = changed
-      ? '<div class="small" style="color:#b45309;font-weight:800;margin-bottom:2px">وردياتك تغيّرت — حدّثي التقويم</div>'
+      ? '<div class="small" style="color:#b45309;font-weight:800;margin-bottom:2px">تغيّرت الورديات — يُرجى تحديث التقويم</div>'
       : '';
     return '<div class="card card-tight" style="margin-top:10px">' +
-      '<div class="sec-head" style="margin-bottom:6px"><span class="sec-title">أضف وردياتي إلى التقويم</span>' +
+      '<div class="sec-head" style="margin-bottom:6px"><span class="sec-title">إضافة وردياتي إلى التقويم</span>' +
       '<span class="sec-note">ملف واحد يُحدّث نفس الورديات</span></div>' +
       badge +
-      '<div class="small muted" style="margin-bottom:8px">افتحي الملف على هاتفك مرة واحدة، ويُنبّهك قبل كل وردية. عند تغيير أي وردية نزّليه مرة أخرى.</div>' +
+      '<div class="small muted" style="margin-bottom:8px">يُفتح الملف على الهاتف مرة واحدة، ويُنبّه قبل كل وردية. عند تغيير أي وردية يُنزَّل الملف مرة أخرى.</div>' +
       '<div style="display:flex;gap:8px;align-items:center">' +
         '<label class="small muted" style="flex:0 0 auto">التنبيه</label>' +
         '<select class="gate-in" id="calLeadInline" style="flex:1;min-width:0">' + opts + '</select>' +
-        '<button type="button" class="btn btn-primary" style="flex:0 0 auto;padding:0 14px" data-action="cal-add">أضف وردياتي إلى التقويم</button>' +
+        '<button type="button" class="btn btn-primary" style="flex:0 0 auto;padding:0 14px" data-action="cal-add">إضافة وردياتي إلى التقويم</button>' +
       '</div>' +
       '</div>';
   }
@@ -408,7 +412,7 @@
     if (n) return 'N';
     return '';
   }
-  /* الممرضة ترى توزيعتها وحدها: ورديتها ومكانها، ولا شيء عن غيرها. */
+  /* عضو الطاقم يرى توزيعته وحده: ورديتها ومكانها، ولا شيء عن غيرها. */
   function renderDistMine(k) {
     var el = document.getElementById('view-dist');
     if (!el) return;
@@ -436,7 +440,7 @@
               : '<button type="button" class="cancel-mini" data-action="cancel-ask" data-key="' + k + '" data-type="' + t + '">طلب إلغاء</button>') +
             '</div>';
         }).join('')
-      : '<div class="dist-empty">لا توجد وردية لك في هذا اليوم — تظهرين هنا بعد نشر التوزيع.</div>';
+      : '<div class="dist-empty">لا توجد وردية لك في هذا اليوم — تظهر هنا بعد نشر التوزيع.</div>';
     var placeHTML = places.length
       ? places.map(function (p) {
           return '<span class="case-pill ' + (p.task ? 'task' : 'room') + '">' + esc(p.label) + '</span>';
@@ -484,7 +488,7 @@
       if (fromName) chips.push('<span class="case-pill from">من: ' + esc(fromName) + '</span>');
       var mine = (r.id === state.me);
       return '<tr' + (mine ? ' class="me"' : '') + '>' +
-        '<td class="c-name">' + esc(distNurseName(r.id)) + (mine ? ' <span class="dist-you">أنتِ</span>' : '') + '</td>' +
+        '<td class="c-name">' + esc(distNurseName(r.id)) + (mine ? ' <span class="dist-you">أنت</span>' : '') + '</td>' +
         '<td><span class="dist-code c-' + esc(r.code) + '" style="width:30px;height:30px;font-size:11px">' + esc(r.code) + '</span></td>' +
         '<td><div class="c-cases">' + (chips.length ? chips.join('') : '<span class="dist-empty">—</span>') + '</div></td>' +
         (canEdit ? '<td><button type="button" class="dist-edit" data-action="dist-edit" data-key="' + esc(r.id) + '">تعديل</button></td>' : '') +
@@ -495,7 +499,7 @@
       '<div class="dist-date">' +
         '<button type="button" class="dist-nav" data-action="dist-prev" aria-label="اليوم السابق">‹</button>' +
         '<div class="dist-date-mid"><div class="dist-date-t">' + fmtLong(k) + '</div>' +
-        '<div class="dist-date-s">' + (canEdit ? 'الغرف والممرضات' : 'للقراءة فقط') +
+        '<div class="dist-date-s">' + (canEdit ? 'الغرف وأعضاء الطاقم' : 'للقراءة فقط') +
         (state.dist && state.dist.carried ? ' · منقولة من اليوم السابق' : '') + '</div></div>' +
         '<button type="button" class="dist-nav" data-action="dist-next" aria-label="اليوم التالي">›</button>' +
         '<button type="button" class="btn btn-ghost dist-print-btn" style="grid-column:1/-1;min-height:38px;font-size:12px;margin-top:8px" data-action="dist-print">طباعة التوزيعة</button>' +
@@ -504,7 +508,7 @@
           : '') +
       '</div>' +
       '<div class="room-strip">' + strip + '</div>' +
-      (rows ? '<table class="dist-table"><thead><tr><th>الممرضة</th><th>الوردية</th><th>الحالات</th>' +
+      (rows ? '<table class="dist-table"><thead><tr><th>عضو الطاقم</th><th>الوردية</th><th>الحالات</th>' +
         (canEdit ? '<th></th>' : '') + '</tr></thead><tbody>' + rows + '</tbody></table>'
         : '<div class="dist-row one"><div class="dist-main" style="width:100%"><div class="dist-empty">لا يوجد توزيع ورديات لهذا اليوم بعد.</div></div></div>') +
       '</div>';
@@ -532,7 +536,7 @@
     if (!el) { el = document.createElement('div'); el.id = 'printArea'; document.body.appendChild(el); }
     el.innerHTML = '<div class="p-head"><div class="p-dept">' + esc(D.DEPT) + '</div>' +
       '<div class="p-date">عندنا شفت — ' + esc(fmtLong(k)) + '</div></div>' +
-      '<table class="p-table"><thead><tr><th>الممرضة</th><th>الوردية</th><th>الغرف والمهام</th></tr></thead><tbody>' +
+      '<table class="p-table"><thead><tr><th>عضو الطاقم</th><th>الوردية</th><th>الغرف والمهام</th></tr></thead><tbody>' +
       (body || '<tr><td colspan="3">لا يوجد توزيع لهذا اليوم</td></tr>') + '</tbody></table>' +
       '<div class="p-foot">' + esc(D.DEPT) + ' — طُبع في ' + esc(stampNow()) + '</div>';
     window.print();
@@ -555,9 +559,9 @@
         '<span class="pick-s">' + esc(r.code) + (disabled ? ' · في غرفة ' + esc(otherRoom) : '') + '</span></span></button>';
     }).join('');
     openSheet(sheetHead((isTask ? 'مهمة ' : 'غرفة ') + room, fmtLong(k)) +
-      (isTask ? '<div class="dist-empty" style="margin-bottom:8px">تُسند لممرضة واحدة فقط، وتُقفل بعد الإسناد.</div>' :
+      (isTask ? '<div class="dist-empty" style="margin-bottom:8px">تُسند لعضو واحد فقط، وتُقفل بعد الإسناد.</div>' :
       '<label class="gate-lbl">اسم المستلم منه (لليلي)</label>' +
-      '<input class="gate-in" id="roomFrom" value="' + esc(rec.from || '') + '" placeholder="اكتب الاسم">' +
+      '<input class="gate-in" id="roomFrom" value="' + esc(rec.from || '') + '" placeholder="الاسم">' +
       '<button type="button" class="btn btn-primary btn-block" style="margin:10px 0" data-action="room-save-from" data-room="' + esc(room) + '">حفظ اسم المستلم منه</button>') +
       '<button type="button" class="btn btn-ghost btn-block" style="margin-bottom:10px" data-action="room-clear" data-room="' + esc(room) + '">إفراغ الغرفة</button>' +
       picker);
@@ -704,10 +708,10 @@
       if (isLocked(k)) inner += '<span class="lockglyph" aria-hidden="true">🔒</span>';
       for (var tj = 0; tj < types.length; tj++) inner += pill(types[tj]);
       if (types.length > 1) inner += '<span class="dupm">×2</span>';
-      if (dutyT) inner += '<span class="duty-pill" title="مشرفة الشفت">' + (dutyT === 'night' ? 'م·ل' : 'م·ن') + '</span>';
+      if (dutyT) inner += '<span class="duty-pill" title="إشراف الوردية">' + (dutyT === 'night' ? 'م·ل' : 'م·ن') + '</span>';
       cells += '<button type="button" class="' + cls + '" data-action="open-day" data-key="' + k +
         '" aria-label="' + fmtLong(k) + (type ? ' — وردية ' + SH[type].label : '') +
-        (dutyT ? ' — مشرفة الشفت ' + SH[dutyT].label : '') + '">' + inner + '</button>';
+        (dutyT ? ' — إشراف الوردية ' + SH[dutyT].label : '') + '">' + inner + '</button>';
     }
 
     var nowKey = todayKey();
@@ -726,8 +730,8 @@
     if (state.role === 'supervisor') {
       headNote = '<div class="card card-tight" style="display:flex;gap:10px;align-items:center">' +
         '<div style="flex:1;min-width:0">' +
-          '<div class="sec-title">أنتِ مسجّلة كمشرفة</div>' +
-          '<div class="small muted">تطّلعين على توزيع القسم والتقارير. التعديل والنشر لرئيسة التمريض.</div>' +
+          '<div class="sec-title">هذا الحساب مسجّل كإشراف</div>' +
+          '<div class="small muted">هذا الحساب يطّلع على توزيع القسم والتقارير. التعديل والنشر لإدارة التمريض.</div>' +
         '</div>' +
         '<button type="button" class="btn btn-ghost" style="min-height:40px;font-size:12.5px;padding:0 12px" data-action="go-dept">القسم</button>' +
       '</div>';
@@ -735,8 +739,8 @@
     if (isHead) {
       headNote = '<div class="card card-tight" style="display:flex;gap:10px;align-items:center">' +
         '<div style="flex:1;min-width:0">' +
-          '<div class="sec-title">أنتِ مسجّلة كرئيسة التمريض</div>' +
-          '<div class="small muted">رئيسة التمريض لا تُدرَج في جدول الورديات. تابعي القسم أو عدّلي المسودة.</div>' +
+          '<div class="sec-title">هذا الحساب لإدارة التمريض</div>' +
+          '<div class="small muted">إدارة التمريض لا تُدرَج في جدول الورديات. يمكن متابعة القسم أو تعديل المسودة.</div>' +
         '</div>' +
         '<button type="button" class="btn btn-ghost" style="min-height:40px;font-size:12.5px;padding:0 12px" data-action="go-dept">القسم</button>' +
       '</div>';
@@ -748,12 +752,12 @@
         '<div class="stat t-night"><div class="stat-num num">' + counts.night + '</div><div class="stat-lbl">ليلي</div></div>' +
         '<div class="stat"><div class="stat-num num">' + hours + '</div><div class="stat-lbl">ساعات</div></div>' +
         (state.role === 'supervisor'
-          ? '<div class="stat t-duty"><div class="stat-num num">' + dutyCount + '</div><div class="stat-lbl">مشرفة الشفت</div></div>'
+          ? '<div class="stat t-duty"><div class="stat-num num">' + dutyCount + '</div><div class="stat-lbl">إشراف الوردية</div></div>'
           : '') +
       '</div>' +
       '<div class="card">' +
         '<div class="sec-head"><span class="sec-title">' + MONTH_NAMES[mi.m - 1] + ' ' + mi.y + '</span>' +
-        '<span class="sec-note">اضغط على أي يوم للتفاصيل</span></div>' +
+        '<span class="sec-note">الضغط على أي يوم يعرض التفاصيل</span></div>' +
         '<div class="week-head">' + WEEK_HEAD.map(function (w) { return '<span>' + w + '</span>'; }).join('') + '</div>' +
         '<div class="month-grid">' + cells + '</div>' +
       '</div>' + calCard();
@@ -765,7 +769,7 @@
           return '<button type="button" class="pick-row" data-action="open-day" data-key="' + u.k + '">' +
             '<span class="pill t-' + u.t + '" style="width:26px;flex:0 0 26px">' + (u.duty ? 'م' : SH[u.t].short) + '</span>' +
             '<span class="pick-main"><span class="pick-t">' + fmtLong(u.k) + '</span>' +
-            '<span class="pick-s">' + (u.duty ? 'مشرفة الشفت · ' : '') + SH[u.t].label + ' · <span class="num">' + timeLabel(u.t) + '</span>' +
+            '<span class="pick-s">' + (u.duty ? 'إشراف الوردية · ' : '') + SH[u.t].label + ' · <span class="num">' + timeLabel(u.t) + '</span>' +
             (SH[u.t].overnight ? ' (حتى صباح اليوم التالي)' : '') + '</span></span>' +
             '<span class="pick-chev">›</span></button>';
         }).join('') + '</div>';
@@ -815,8 +819,8 @@
     }).join('') + '</div>';
   }
 
-  /* ---------- الرئيسية للممرضة: ورديتها هي الواجهة ----------
-     لوحة التغطية والأرقام تخصّ الإدارة. الممرضة ترى هنا ورديتها القادمة وتقويم شهرها. */
+  /* ---------- الرئيسية للعضو: ورديتها هي الواجهة ----------
+     لوحة التغطية والأرقام تخصّ الإدارة. عضو الطاقم يرى هنا ورديته القادمة وتقويم شهرها. */
   function nurseNextShift() {
     var tk = todayKey();
     var keys = Object.keys(state.assignments).sort();
@@ -855,7 +859,7 @@
           '</div>' +
           '<div class="nn-when"><b>' + when + '</b><span>' + fmtShort(nx.k) + '</span></div>' +
         '</div>' +
-        '<div class="nn-duty">مشرفة الشفت: <b>' + (dutyOf(nx.k, nx.t) ? esc(dutyName(dutyOf(nx.k, nx.t))) : 'غير محددة') + '</b></div>' +
+        '<div class="nn-duty">إشراف الوردية: <b>' + (dutyOf(nx.k, nx.t) ? esc(dutyName(dutyOf(nx.k, nx.t))) : 'غير محددة') + '</b></div>' +
         (tps0.length > 1 ? '<div class="nn-note">عليك أكثر من وردية في هذا اليوم</div>' : '') +
         '<div class="nn-actions">' +
           '<button type="button" class="nn-btn" data-action="open-day" data-key="' + nx.k + '">تفاصيل اليوم</button>' +
@@ -909,11 +913,62 @@
       '</div>';
   }
 
+  /* شارت الشهر: وردية النهار فوق وردية الليل، على نفس محور الأيام */
+  function monthShiftGroup(shift, tk, mi, mdays) {
+    var req = (D.REQUIREMENT || {})[shift] || 0;
+    var label = shift === 'night' ? 'الليلية' : 'النهارية';
+    var bars = '', met = 0, short = 0, worst = null;
+    for (var d = 1; d <= mdays; d++) {
+      var k = H.key(mi.y, mi.m, d);
+      var n = (dayOf(k)[shift] || []).length;
+      var ok = req > 0 && n >= req;
+      if (ok) met++; else short++;
+      if (!worst || n < worst.n) worst = { d: d, n: n };
+      var miss = Math.max(0, req - n);
+      bars += '<button type="button" class="mcol' + (ok ? ' met' : ' short') + (k === tk ? ' t-today' : '') +
+        '" data-action="open-day" data-key="' + k + '" aria-label="' + fmtLong(k) + ' — ' + label + ' — ' + n + ' من ' + req +
+        (miss ? ' — فاضل ' + miss : '') + '">' +
+        '<span class="mcol-plot"><span class="mcol-v">' +
+          '<span class="mcol-n num">' + n + '</span>' +
+          '<span class="mbar-fill" style="height:' +
+            Math.max(3, Math.round((req ? Math.min(1, n / req) : 0) * 42)) + 'px"></span>' +
+        '</span></span>' +
+        '<span class="mcol-d num">' + d + '</span>' +
+        (miss ? '<span class="mcol-m"><i>فاضل</i><b class="num">' + miss + '</b></span>'
+              : '<span class="mcol-m met"><b>مكتمل</b></span>') + '</button>';
+    }
+    return '<div class="mgrp">' +
+      '<div class="mhead"><span class="mhead-t">الوردية ' + label + '</span>' +
+      '<span class="mhead-n">المطلوب <b class="num">' + req + '</b></span></div>' +
+      '<div class="mwrap"><div class="mscroll"><div class="mtrack" style="width:' + (mdays * 46 + (mdays - 1) * 2) + 'px">' +
+        '<div class="mchart">' + bars + '</div></div></div></div>' +
+      '<div class="msum"><b class="num">' + met + '</b> يوم مكتمل · <b class="num">' + short + '</b> يوم ناقص' +
+      (worst ? ' · أقل يوم <b class="num">' + worst.d + '</b>: <b class="num">' + worst.n + ' من ' + req + '</b>' : '') +
+      ' · المطلوب <b class="num">' + req + '</b> في الوردية ' + label + '</div></div>';
+  }
+
+  function monthChartHTML(tk) {
+    var mi = monthInfo(), mdays = monthDays();
+    return '<div class="card" id="monthChart">' +
+      '<div class="sec-head"><span class="sec-title">أيام ' + MONTH_NAMES[mi.m - 1] + ' مقابل المطلوب</span>' +
+      '<span class="sec-note"><span class="mscroll-hint">اسحب ←</span> · لكل وردية على حدة</span></div>' +
+      monthShiftGroup('day', tk, mi, mdays) +
+      monthShiftGroup('night', tk, mi, mdays) + '</div>';
+  }
+
+  function markScrollEnd(list) {
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i];
+      var atEnd = Math.abs(el.scrollLeft) >= el.scrollWidth - el.clientWidth - 2;
+      if (atEnd) el.classList.add('at-end'); else el.classList.remove('at-end');
+    }
+  }
+
   function renderHome() {
     var box = $('#view-home');
     if (!box) return;
     if (!state.ready) { box.innerHTML = dashSkeleton(); return; }
-    /* الممرضة: ورديتها وحدها. الرئيسة والمشرفات: لوحة القسم كما هي. */
+    /* عضو الطاقم: ورديته وحدها. الإدارة والإشراف: لوحة القسم كما هي. */
     if (state.role !== 'head' && state.role !== 'supervisor') { renderNurseHome(box); return; }
 
     var tk = todayKey();
@@ -977,6 +1032,12 @@
       var t = myShiftOn(keys[u], state.me);
       if (t) mine.push({ k: keys[u], t: t });
     }
+    var calHTML = ('<button type="button" class="cal-cta" data-action="ics-open">' +
+      '<span class="cal-ico">' + dashIco('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/><path d="M12 14v3"/>') + '</span>' +
+      '<span class="cal-tx"><span class="cal-t">نبّهني قبل وردياتي</span>' +
+      '<span class="cal-s">أضف وردياتك لتقويم هاتفك — تنبيه مضمون وبيشتغل بدون نت</span></span>' +
+      '<span class="cal-go">إضافة</span></button>');
+
     var mineHTML = mine.length ? '<div class="card"><div class="sec-head"><span class="sec-title">وردياتي القادمة</span>' +
       '<span class="sec-note">' + mine.length + ' وردية</span></div>' +
       mine.map(function (m) {
@@ -994,6 +1055,8 @@
         '<div class="dash-date"><b>' + dowName(tk) + '</b>' + fmtShort(tk) + '</div>' +
       '</div>' +
 
+      '<div class="cal-cta-wrap">' + calHTML + '</div>' +
+
       '<div class="dash-stats">' +
 
         '<div class="dcard feature ' + (cov.short > 0 ? 't-warn' : 't-ok') + '">' +
@@ -1009,8 +1072,8 @@
           '<div class="dc-bar"><i style="width:' + pct + '%"></i></div></div>' +
 
         '<div class="dcard">' + dashIco('<circle cx="9" cy="8" r="3.2"/><path d="M3.5 20c0-3 2.5-5 5.5-5s5.5 2 5.5 5"/><circle cx="17" cy="9.5" r="2.4"/><path d="M15.5 14.6c2.6-.4 5 1.4 5 4.4"/>') +
-          '<div class="dc-num num">' + D.STAFF.length + '</div><div class="dc-lbl">إجمالي الممرضات</div>' +
-          '<div class="dc-sub">مسجّلات في القسم</div></div>' +
+          '<div class="dc-num num">' + D.STAFF.length + '</div><div class="dc-lbl">إجمالي الطاقم</div>' +
+          '<div class="dc-sub">حسابات مسجّلة في القسم</div></div>' +
 
         '<div class="dcard">' + dashIco('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/>') +
           '<div class="dc-num num">' + todayTotal + '</div><div class="dc-lbl">إسنادات اليوم</div>' +
@@ -1026,9 +1089,10 @@
       '</div>' +
 
       '<div class="card"><div class="sec-head"><span class="sec-title">إسنادات الأسبوع</span>' +
-        '<span class="sec-note">اضغط على العمود لليوم</span></div>' +
+        '<span class="sec-note">الضغط على العمود يفتح اليوم</span></div>' +
         '<div class="dash-chart">' + chart + '</div></div>' +
 
+      monthChartHTML(tk) +
       '<div class="card"><div class="sec-head"><span class="sec-title">تغطية ' + MONTH_NAMES[mi.m - 1] + ' ' + mi.y + '</span>' +
         '<span class="sec-note"><span class="num">' + full + '</span> يوم مكتمل</span></div>' +
         '<div class="dash-month">' + heat + '</div>' +
@@ -1048,6 +1112,22 @@
         c.style.setProperty('--my', ((e.clientY - r.top) / r.height * 100).toFixed(1) + '%');
       }, { passive: true });
     }
+    if (!box.__msync) {
+      box.__msync = 1;
+      box.addEventListener('scroll', function (e) {
+        var s = e.target;
+        if (!s || !s.classList || !s.classList.contains('mscroll')) return;
+        var all = box.querySelectorAll('.mscroll');
+        for (var i = 0; i < all.length; i++) {
+          if (all[i] !== s && all[i].scrollLeft !== s.scrollLeft) all[i].scrollLeft = s.scrollLeft;
+        }
+        markScrollEnd(all);
+      }, true);
+    }
+    var msc = box.querySelectorAll('.mscroll');
+    for (var msi = 0; msi < msc.length; msi++) msc[msi].scrollLeft = 0;
+    markScrollEnd(msc);
+
   }
 
   /* ---------- القسم ---------- */
@@ -1085,9 +1165,9 @@
 
     var head = '<div class="card card-tight" style="margin-bottom:10px">' +
       '<div class="sec-head"><span class="sec-title">القسم — ' + MONTH_NAMES[mi.m - 1] + ' ' + mi.y + '</span>' +
-      '<span class="sec-note"><span class="num">' + D.STAFF.length + '</span> ممرضة</span></div>' +
+      '<span class="sec-note"><span class="num">' + D.STAFF.length + '</span> عضو</span></div>' +
       '<div class="search-row">' +
-        '<input class="f-in" id="deptSearch" type="search" inputmode="search" placeholder="ابحثي بالاسم…" value="' + esc(dept.q) + '">' +
+        '<input class="f-in" id="deptSearch" type="search" inputmode="search" placeholder="بحث بالاسم…" value="' + esc(dept.q) + '">' +
       '</div>' +
       '<div class="chips">' +
         ['all'].concat(ORDER).map(function (t) {
@@ -1131,7 +1211,7 @@
       body = '<div class="card" style="margin-bottom:10px">' +
         '<div class="sec-head"><span class="sec-title">نتائج البحث</span>' +
         '<span class="sec-note">' + fmtLong(sel) + ' · <span class="num">' + matches.length + '</span></span></div>' +
-        (rows || '<div class="empty-state"><b>لا توجد نتيجة</b>جرّبي جزءاً من الاسم</div>') +
+        (rows || '<div class="empty-state"><b>لا توجد نتيجة</b>يمكن البحث بجزء من الاسم</div>') +
         '</div>';
     } else {
       /* ورديات اليوم المختار */
@@ -1164,7 +1244,7 @@
     }
 
     $('#view-dept').innerHTML = demoNote() + head + body +
-      '<div class="dept-hint">الأحمر في الشريط يعني يوماً أقل من الحد الأدنى للتغطية · اضغطي على اليوم لعرضه</div>';
+      '<div class="dept-hint">الأحمر في الشريط يعني يوماً أقل من الحد الأدنى للتغطية · الضغط على اليوم يعرضه</div>';
 
     var selChip = $('#view-dept .cov-chip.sel');
     if (selChip && selChip.scrollIntoView) {
@@ -1287,8 +1367,8 @@
   /* ---------- إدارة الحسابات ---------- */
   function openAccounts() {
     openSheet(sheetHead('إدارة الحسابات', 'إنشاء الحساب أو كلمة مرور مؤقتة جديدة') +
-      '<input class="gate-in" id="accSearch" placeholder="ابحثي بالاسم أو الكود" style="margin-bottom:10px">' +
-      '<div class="small muted" style="margin-bottom:8px">«إعادة تعيين» تُنشئ كلمة مرور مؤقتة جديدة تظهر مرة واحدة على هذه الشاشة، وتُلزم صاحبة الحساب بتغييرها في أول دخول.</div>' +
+      '<input class="gate-in" id="accSearch" placeholder="بحث بالاسم أو الكود" style="margin-bottom:10px">' +
+      '<div class="small muted" style="margin-bottom:8px">«إعادة تعيين» تُنشئ كلمة مرور مؤقتة جديدة تظهر مرة واحدة على هذه الشاشة، ويُطلب تغييرها في أول دخول.</div>' +
       '<div id="accList"><div class="dist-empty">جارٍ التحميل…</div></div>');
     var inp = document.getElementById('accSearch');
     if (inp) inp.addEventListener('input', function () { renderAccounts(inp.value.trim()); });
@@ -1304,12 +1384,12 @@
     }).catch(function (e) { if (window.console) console.error(e); __codes = {}; return __codes; });
   }
 
-  /* كل من له سجل كادر: الممرضات والمشرفات */
+  /* كل من له سجل كادر: أعضاء الطاقم والإشراف */
   function staffPool() {
     return (D.SUPERVISORS || []).concat(D.STAFF || []);
   }
   function roleLabelShort(n) {
-    return (n && n.role === 'supervisor') ? 'مشرفة' : 'ممرضة';
+    return (n && n.role === 'supervisor') ? 'إشراف' : 'عضو';
   }
 
   function renderAccounts(q) {
@@ -1328,7 +1408,7 @@
       var code = byStaff[n.id];
       return '<div class="acc-row">' +
         '<div class="acc-main"><div class="acc-name">' + esc(n.name) +
-          (n.role === 'supervisor' ? '<span class="sup-badge">مشرفة</span>' : '') + '</div>' +
+          (n.role === 'supervisor' ? '<span class="sup-badge">إشراف</span>' : '') + '</div>' +
         '<div class="acc-sub">' + (code ? 'الحساب: ' + esc(code) + ' · ' + esc((__codes[code] || {}).email || '') : 'بلا حساب') + '</div></div>' +
         (code
           ? '<button type="button" class="btn btn-ghost" style="min-height:34px;font-size:11.5px" data-action="acc-reset" data-staff="' + esc(n.id) + '">إعادة تعيين</button>'
@@ -1377,11 +1457,11 @@
     }).then(function () {
       logChange('account', 'إنشاء حساب ' + n.name + ' (' + code + ')', {});
       accountSheet('تم إنشاء الحساب', n.name + ' · ' + roleLabelShort(n), code, pass,
-        'تُسلَّم مرة واحدة فقط، وتُطلب منها تغييرها في أول دخول.');
+        'تُسلَّم مرة واحدة فقط، ويُطلب تغييرها في أول دخول.');
     }).catch(function (e) {
       if (window.console) console.error(e);
       toast(e && e.code === 'auth/email-already-in-use'
-        ? 'البريد مستخدم بالفعل — استخدمي «كلمة مرور جديدة»'
+        ? 'البريد مستخدم بالفعل — استخدام «كلمة مرور جديدة»'
         : 'تعذّر إنشاء الحساب');
     });
   }
@@ -1618,7 +1698,7 @@
       render();
     }).catch(function (e) { if (window.console) console.error(e); toast('تعذّر الحفظ'); });
   }
-  /* أسبوع اليوم المختار: لحساب ساعات كل ممرضة كما تُعرض في صفوف الإسناد */
+  /* أسبوع اليوم المختار: لحساب ساعات كل عضو كما تُعرض في صفوف الإسناد */
   function adminWeekHours(sel) {
     var base = H.parseKey(sel), back = (base.getDay() + 1) % 7, out = {};
     var wk = [];
@@ -1692,7 +1772,7 @@
 
   function canEditRota() { return state.role === 'head' || state.role === 'supervisor'; }
 
-  /* شاشة المشرفة: لوحة العدالة وإسناد الورديات. بلا إعدادات قسم، بلا حسابات، بلا نشر. */
+  /* شاشة الإشراف: لوحة العدالة وإسناد الورديات. بلا إعدادات قسم، بلا حسابات، بلا نشر. */
   function renderAdminSup() {
     var mi = monthInfo(), days = monthDays();
     if (!state.adminDay || state.adminDay.slice(0, 7) !== H.key(mi.y, mi.m, 1).slice(0, 7)) {
@@ -1715,19 +1795,19 @@
     $('#view-admin').innerHTML =
       '<div class="card card-tight" style="margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:10px">' +
         '<span class="sec-title">إدارة الفريق</span>' +
-        '<button type="button" class="btn btn-ghost" data-action="qv" data-view="staff" style="min-height:34px;font-size:12px">الزملاء</button>' +
+        '<button type="button" class="btn btn-ghost" data-action="qv" data-view="staff" style="min-height:34px;font-size:12px">الفريق</button>' +
       '</div>' +
       fairnessCard() +
       '<div class="card card-tight" style="margin-bottom:10px">' +
         '<div class="sec-head"><span class="sec-title">إعداد التوزيع</span>' +
-        '<span class="sec-note">اضغط على الاسم لإضافته أو إزالته</span></div>' +
+        '<span class="sec-note">الضغط على الاسم يضيفه أو يزيله</span></div>' +
         '<div class="day-strip" id="dayStrip">' + strip + '</div>' +
       '</div>' +
       '<div class="card" style="margin-bottom:10px">' +
         '<div class="sec-head"><span class="sec-title">' + fmtLong(sel) + '</span>' +
         '<span class="sec-note">' + (isLocked(sel) ? 'يوم منتهٍ — للقراءة فقط' : 'التعديل مباشر') + '</span></div>' +
-        '<div class="search-row"><input class="f-in" id="adminSearch" type="search" placeholder="ابحثي بالاسم أو الكود لإضافتها…" value="' + esc(state.adminQ || '') + '">' +
-        '<div class="small muted" style="margin:6px 2px 0">اضغطي على الاسم لإضافته أو إزالته · <b class="num">' + D.STAFF.length + '</b> ممرضة</div></div>' +
+        '<div class="search-row"><input class="f-in" id="adminSearch" type="search" placeholder="بحث بالاسم أو الكود للإضافة…" value="' + esc(state.adminQ || '') + '">' +
+        '<div class="small muted" style="margin:6px 2px 0">الضغط على الاسم يضيفه أو يزيله · <b class="num">' + D.STAFF.length + '</b> عضو</div></div>' +
         '<div id="adminBlocks">' + adminBlocksHTML(sel) + '</div>' +
       '</div>';
     var ai = $('#adminSearch');
@@ -1776,7 +1856,7 @@
     $('#view-admin').innerHTML =
       '<div class="card card-tight" style="margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:10px">' +
         '<span class="sec-title">إدارة الفريق</span>' +
-        '<button type="button" class="btn btn-ghost" data-action="qv" data-view="staff" style="min-height:34px;font-size:12px">الزملاء</button>' +
+        '<button type="button" class="btn btn-ghost" data-action="qv" data-view="staff" style="min-height:34px;font-size:12px">الفريق</button>' +
       '</div>' +
       deptSettingsCard() + accountsCard() + backupCard() + changeLogCard() +
       fairnessCard() +
@@ -1787,14 +1867,14 @@
       '</div>' +
       '<div class="card card-tight" style="margin-bottom:10px">' +
         '<div class="sec-head"><span class="sec-title">إعداد التوزيع</span>' +
-        '<span class="sec-note">اضغط على الاسم لإضافته أو إزالته</span></div>' +
+        '<span class="sec-note">الضغط على الاسم يضيفه أو يزيله</span></div>' +
         '<div class="day-strip" id="dayStrip">' + strip + '</div>' +
       '</div>' +
       '<div class="card" style="margin-bottom:10px">' +
         '<div class="sec-head"><span class="sec-title">' + fmtLong(sel) + '</span>' +
         '<span class="sec-note">' + (isDraft(sel) ? 'مسودة غير منشورة' : 'منشور') + '</span></div>' +
-        '<div class="search-row"><input class="f-in" id="adminSearch" type="search" placeholder="ابحثي بالاسم أو الكود لإضافتها…" value="' + esc(state.adminQ || '') + '">' +
-        '<div class="small muted" style="margin:6px 2px 0">اضغطي على الاسم لإضافته أو إزالته · <b class="num">' + D.STAFF.length + '</b> ممرضة</div></div>' +
+        '<div class="search-row"><input class="f-in" id="adminSearch" type="search" placeholder="بحث بالاسم أو الكود للإضافة…" value="' + esc(state.adminQ || '') + '">' +
+        '<div class="small muted" style="margin:6px 2px 0">الضغط على الاسم يضيفه أو يزيله · <b class="num">' + D.STAFF.length + '</b> عضو</div></div>' +
         '<div id="adminBlocks">' + blocks + '</div>' +
       '</div>' +
       '<div class="publish-bar">' +
@@ -1877,7 +1957,9 @@
     var cards = list.map(function (s) {
       if (s.type === 'cancel') return cancelCard(s);
       var req = nurseById(s.requesterId), tgt = nurseById(s.targetId);
-      var label = { pending: 'بانتظار الموافقة', accepted: 'تم التبديل', declined: 'مرفوض', cancelled: 'ملغى' }[s.status] || s.status;
+      var label = s.status === 'accepted'
+        ? (s.applied ? 'تم التبديل' : 'بانتظار موافقة الإدارة')
+        : ({ pending: 'بانتظار موافقة العضو', declined: 'مرفوض', cancelled: 'ملغى' }[s.status] || s.status);
       var actions = '';
       if (s.status === 'pending') {
         if (s.targetId === me) {
@@ -1890,11 +1972,19 @@
             '<button type="button" class="btn btn-ghost btn-block" data-action="req-cancel" data-id="' + s.id + '">إلغاء الطلب</button>' +
             '</div>';
         }
-      } else if (s.status === 'accepted' && !s.applied &&
-                 (s.requesterId === me || s.targetId === me || state.role === 'head')) {
-        actions = '<div class="req-actions">' +
-          '<button type="button" class="btn btn-ghost btn-block" data-action="req-apply" data-id="' + s.id + '">تطبيق التبديل على الجدول</button>' +
-          '</div>';
+      } else if (s.status === 'accepted' && !s.applied) {
+        if (state.role === 'head') {
+          actions = '<div class="req-actions">' +
+            '<button type="button" class="btn btn-primary btn-block" data-action="req-apply" data-id="' + s.id + '">موافقة وتطبيق التبديل على الجدول</button>' +
+            '</div>';
+        } else if (s.requesterId === me) {
+          actions = '<div class="small muted" style="margin:0 0 8px">مستني موافقة إدارة القسم — الجدول ما اتغيّرش لسه. تقدر تلغي الطلب لحد ما تتوافق.</div>' +
+            '<div class="req-actions">' +
+            '<button type="button" class="btn btn-ghost btn-block" data-action="req-cancel" data-id="' + s.id + '">إلغاء الطلب</button>' +
+            '</div>';
+        } else {
+          actions = '<div class="small muted" style="margin-top:8px">مستني موافقة إدارة القسم — الجدول ما اتغيّرش لسه.</div>';
+        }
       }
       return '<div class="req">' +
         '<div class="req-top">' +
@@ -1916,11 +2006,11 @@
       '<div class="card card-tight" style="margin-bottom:10px">' +
         '<div class="sec-head"><span class="sec-title">طلبات التبديل</span>' +
         '<span class="sec-note">' + (pendingFor(me).length + (state.role === 'head' ? pendingCancelsAll().length : 0)) + ' بانتظارك</span></div>' +
-        '<p class="small muted" style="margin:0 2px 10px">الطلب يذهب لزميلة واحدة، ولا يُنفَّذ التبديل إلا بعد موافقتها. ' +
-          'التبديل يُرفض تلقائياً إذا كان سيضع أي منكما في ورديتين في اليوم نفسه أو بعد نوبة ليلية.</p>' +
+        '<p class="small muted" style="margin:0 2px 10px">الطلب يذهب إلى عضو واحد من نفس نوع ورديتك. لو وافق، يروح لإدارة القسم للموافقة النهائية، والجدول ما بيتغيّرش غير بعد موافقتها. ' +
+          'التبديل يُرفض تلقائياً إذا كان سيضع أي من الطرفين في ورديتين في اليوم نفسه أو بعد نوبة ليلية.</p>' +
         '<button type="button" class="btn btn-primary btn-block" data-action="start-swap">+ طلب تبديل جديد</button>' +
       '</div>' +
-      (cards || '<div class="empty-state"><b>لا توجد طلبات بعد</b>ابدأ بطلب تبديل وردية مع إحدى الزميلات</div>');
+      (cards || '<div class="empty-state"><b>لا توجد طلبات بعد</b>بدء طلب تبديل وردية مع أحد أعضاء الفريق</div>');
   }
 
   /* ---------- طلب إلغاء وردية: يعيش في مجموعة التبديلات بنوع «إلغاء» ---------- */
@@ -1949,7 +2039,7 @@
         '<div class="row"><span>الوردية</span><b>' + SH[type].label + ' · <span class="num">' + timeLabel(type) + '</span></b></div>' +
         '<div class="row"><span>اليوم</span><b>' + fmtLong(dateKey) + '</b></div>' +
       '</div>' +
-      '<p class="small muted" style="margin:10px 2px">تبقى الوردية في التوزيع كما هي حتى توافق رئيسة التمريض. لا تُحذف قبل الموافقة.</p>' +
+      '<p class="small muted" style="margin:10px 2px">تبقى الوردية في التوزيع كما هي حتى موافقة إدارة التمريض. لا تُحذف قبل الموافقة.</p>' +
       '<label class="gate-lbl" for="cancelNote">سبب الإلغاء (اختياري)</label>' +
       '<textarea class="note" id="cancelNote" placeholder="مثال: ظرف طبي…"></textarea>' +
       '<div class="gate-err" id="cancelErr" hidden></div>' +
@@ -1973,7 +2063,7 @@
       note: note,
       requesterId: state.me,
       requesterUid: state.uid,
-      /* قواعد Firestore تشترط targetId نصاً في كل طلب؛ طلب الإلغاء لا يستهدف زميلة */
+      /* قواعد Firestore تشترط targetId نصاً في كل طلب؛ طلب الإلغاء لا يستهدف عضو */
       targetId: '',
       targetUid: '',
       from: { nurseId: state.me, dateKey: dateKey, type: type },
@@ -1988,7 +2078,7 @@
     }).catch(function (e) {
       if (window.console) console.error(e);
       if (btn) { btn.disabled = false; btn.textContent = 'إرسال طلب الإلغاء'; }
-      var er = $('#cancelErr'); if (er) { er.hidden = false; er.textContent = 'تعذّر الإرسال — حاولي مرة أخرى'; }
+      var er = $('#cancelErr'); if (er) { er.hidden = false; er.textContent = 'تعذّر الإرسال — يُرجى إعادة المحاولة'; }
     });
   }
   function withdrawCancel(id) {
@@ -2023,7 +2113,7 @@
     }).catch(function (e) { if (window.console) console.error(e); return null; });
   }
   function approveCancel(id) {
-    if (state.role !== 'head') { toast('الموافقة على الإلغاء لرئيسة التمريض'); return; }
+    if (state.role !== 'head') { toast('الموافقة على الإلغاء لإدارة التمريض'); return; }
     var s = cancelById(id);
     if (!s || s.status !== 'pending') return;
     if (!guardLocked(s.dateKey)) return;
@@ -2058,10 +2148,10 @@
         toast('تمت الموافقة — حُذفت الوردية من التوزيع');
         render();
       })
-      .catch(function (e) { if (window.console) console.error(e); toast('تعذّرت الموافقة — حاولي مرة أخرى'); });
+      .catch(function (e) { if (window.console) console.error(e); toast('تعذّرت الموافقة — يُرجى إعادة المحاولة'); });
   }
   function rejectCancel(id) {
-    if (state.role !== 'head') { toast('رفض الإلغاء لرئيسة التمريض'); return; }
+    if (state.role !== 'head') { toast('رفض الإلغاء لإدارة التمريض'); return; }
     var s = cancelById(id);
     if (!s || s.status !== 'pending') return;
     db.collection(SWAPS).doc(id).update({
@@ -2078,10 +2168,12 @@
   function openSheet(html) {
     $('#sheet').innerHTML = '<div class="sheet-grip"></div>' + html;
     $('#sheetRoot').hidden = false;
+    document.body.classList.add('sheet-on');
     $('#sheet').scrollTop = 0;
   }
   function closeSheet() {
     $('#sheetRoot').hidden = true;
+    document.body.classList.remove('sheet-on');
     $('#sheet').innerHTML = '';
     state.wiz = null;
   }
@@ -2103,11 +2195,11 @@
     var me = nurseById(state.me);
     var isHead = state.role === 'head';
     var isSup = state.role === 'supervisor';
-    var roleTxt = isHead ? 'رئيسة التمريض — تنشر التوزيع'
-      : (isSup ? 'مشرفة — تطّلع على التوزيع' : (me.job || 'تمريض'));
+    var roleTxt = isHead ? 'إدارة التمريض — تنشر التوزيع'
+      : (isSup ? 'إشراف — الاطلاع على التوزيع' : (me.job || 'تمريض'));
     var myCode = me.code || (state.email || '').split('@')[0];
     var myWishes = myMonthWish();
-    openSheet(sheetHead('حسابي', 'مسجّلة الدخول الآن') +
+    openSheet(sheetHead('حسابي', 'الحساب مفتوح الآن') +
       '<div class="acct-hero">' +
         avatarHTML(state.me, 'acct-av') +
         '<div class="acct-hero-tx">' +
@@ -2127,7 +2219,7 @@
         acctRow('الاسم الظاهر', esc(me.name), 'edit-own-name', 'تعديل') +
         acctRow('كلمة المرور', '••••••••', 'change-pass', 'تغيير') +
         acctRow('رغباتي هذا الشهر', esc(myWishText()), 'go-wish', myWishes.length ? 'عرض' : 'تحديد') +
-        acctRow('تقويم هاتفي', 'نزّلي وردياتك مع تنبيه قبلها', 'ics-open', 'خيارات') +
+        acctRow('تقويم هاتفي', 'تنزيل الورديات مع تنبيه قبلها', 'ics-open', 'خيارات') +
         (PUSH.appId ? acctRow('إشعارات الهاتف', pushStatusText(), 'push-open', 'خيارات') : '') +
         acctRow('الجزاءات', (penIsReviewer() ? 'سجل القسم' : 'جزاءاتي') + ' · <b class="num">' + penCountFor(state.me) + '</b>', 'open-pen', 'عرض') +
       '</div>' +
@@ -2152,7 +2244,7 @@
   function onPhotoPicked(ev) {
     var f = ev.target.files && ev.target.files[0];
     if (!f) return;
-    if (!/^image\//.test(f.type || '')) { toast('اختاري ملف صورة'); return; }
+    if (!/^image\//.test(f.type || '')) { toast('اختيار ملف صورة'); return; }
     var reader = new FileReader();
     reader.onload = function () {
       var img = new Image();
@@ -2176,13 +2268,13 @@
   }
 
   function savePhoto(data) {
-    if (!data || data.length > 190000) { toast('الصورة كبيرة — جرّبي صورة أخرى'); return; }
+    if (!data || data.length > 190000) { toast('الصورة كبيرة — يُرجى اختيار صورة أخرى'); return; }
     db.collection(STAFF).doc(state.me).update({ photo: data }).then(function () {
       toast('تم حفظ الصورة');
       closeSheet(); openAccount();
     }).catch(function (e) {
       if (window.console) console.error(e);
-      toast('تعذّر حفظ الصورة — حاولي مرة أخرى');
+      toast('تعذّر حفظ الصورة — يُرجى إعادة المحاولة');
     });
   }
 
@@ -2196,7 +2288,7 @@
     });
   }
 
-  /* ---------- مشرفة اليوم ---------- */
+  /* ---------- إشراف اليوم ---------- */
   function supOf(k) { var a = state.assignments[k]; return (a && a.supervisor) ? a.supervisor : ''; }
   function isSupCode(id) { var S = D.SUPERVISORS || []; for (var i = 0; i < S.length; i++) if (S[i].id === id) return true; return false; }
   function supName2(code) { return code ? nurseById(code).name : ''; }
@@ -2205,18 +2297,18 @@
     var can = state.role === 'head' || state.role === 'supervisor';
     var body = code
       ? '<span class="person"><span class="pa">' + initials(supName2(code)) + '</span>' + esc(supName2(code)) + '</span>'
-      : '<span class="small muted">لم تُحدَّد مشرفة لهذا اليوم</span>';
+      : '<span class="small muted">لم يُحدَّد إشراف لهذا اليوم</span>';
     return '<div class="sup-sec">' +
       '<div class="roster-head"><span class="sb-badge" style="width:24px;height:24px;flex:0 0 24px;font-size:11px;background:#0f766e">م</span>' +
-      '<span class="small"><b>مشرفة اليوم</b></span>' +
+      '<span class="small"><b>إشراف اليوم</b></span>' +
       (can ? '<button type="button" class="btn btn-ghost" style="min-height:28px;padding:0 10px;font-size:11.5px;margin-inline-start:auto" data-action="sup-open" data-key="' + k + '">تغيير</button>' : '') +
       '</div><div class="roster-list">' + body + '</div></div>';
   }
   function openSupSheet(k) {
-    var opts = [{ id: '', name: 'بدون مشرفة' }].concat((D.SUPERVISORS || []).map(function (s) { return { id: s.id, name: s.name }; }));
-    opts.push({ id: D.HEAD.id, name: D.HEAD.name + ' — رئيسة التمريض' });
+    var opts = [{ id: '', name: 'بدون إشراف' }].concat((D.SUPERVISORS || []).map(function (s) { return { id: s.id, name: s.name }; }));
+    opts.push({ id: D.HEAD.id, name: D.HEAD.name + ' — إدارة التمريض' });
     var cur = supOf(k);
-    openSheet(sheetHead('مشرفة اليوم', fmtLong(k)) +
+    openSheet(sheetHead('إشراف اليوم', fmtLong(k)) +
       opts.map(function (o) {
         var on = (cur === o.id) || (!cur && !o.id);
         return '<button type="button" class="pick-row' + (on ? ' on' : '') + '" data-action="sup-set" data-key="' + k + '" data-code="' + esc(o.id) + '">' + esc(o.name) + '</button>';
@@ -2228,15 +2320,15 @@
       if (!state.assignments[k]) state.assignments[k] = H.emptyDay();
       state.assignments[k].supervisor = code || '';
       closeSheet();
-      toast(code ? 'تم تعيين مشرفة اليوم' : 'تم إلغاء مشرفة اليوم');
+      toast(code ? 'تم تعيين إشراف اليوم' : 'تم إلغاء إشراف اليوم');
       render();
     }).catch(function (e) { if (window.console) console.error(e); toast('تعذّر الحفظ'); });
   }
 
-  /* ---------- مشرفة الشفت: واحدة لكل وردية، مستقلة عن الخمس عشرة ممرضة ---------- */
+  /* ---------- إشراف الوردية: واحدة لكل وردية، مستقلة عن الخمسة عشر عضو ---------- */
   function dutyField(t) { return (t === 'night') ? 'dutyNight' : 'dutyDay'; }
   function dutyOf(k, t) { var a = state.assignments[k]; return (a && a[dutyField(t)]) ? a[dutyField(t)] : ''; }
-  /* وردية المشرفة في يوم ما: 'day' أو 'night' أو null — مستقلة تماماً عن مصفوفتي الممرضات */
+  /* وردية الإشراف في يوم ما: 'day' أو 'night' أو null — مستقلة تماماً عن مصفوفتي أعضاء الطاقم */
   function dutyShiftOn(k, id) {
     if (!id) return null;
     var a = state.assignments[k];
@@ -2256,11 +2348,11 @@
   }
   function dutyName(code) { return code ? nurseById(code).name : ''; }
   function dutyRowHTML(k, t, canEdit) {
-    if (t !== 'day' && t !== 'night') return '';   /* المشرفة على الورديتين الأساسيتين فقط */
+    if (t !== 'day' && t !== 'night') return '';   /* الإشراف على الورديتين الأساسيتين فقط */
     var code = dutyOf(k, t);
     var nm = code ? esc(dutyName(code)) : 'غير محددة';
     var inner = '<span class="sb-badge" style="width:22px;height:22px;flex:0 0 22px;font-size:10px;background:#7c3aed">م</span>' +
-      '<span class="small"><b>مشرفة الشفت</b></span>';
+      '<span class="small"><b>إشراف الوردية</b></span>';
     if (canEdit) {
       return '<button type="button" class="duty-line' + (code ? ' on' : '') + '" data-action="duty-open" data-key="' + k + '" data-type="' + t + '">' +
         inner + '<span class="duty-name">' + nm + '</span><span class="duty-edit">تغيير</span></button>';
@@ -2270,8 +2362,8 @@
   function openDutySheet(k, t) {
     if (!state.assignments[k]) { toast('لا توزيع لهذا اليوم بعد'); return; }
     var cur = dutyOf(k, t);
-    var opts = [{ id: '', name: 'بدون مشرفة' }].concat((D.SUPERVISORS || []).map(function (s) { return { id: s.id, name: s.name }; }));
-    openSheet(sheetHead('مشرفة الشفت', fmtLong(k) + ' · ' + SH[t].label) +
+    var opts = [{ id: '', name: 'بدون إشراف' }].concat((D.SUPERVISORS || []).map(function (s) { return { id: s.id, name: s.name }; }));
+    openSheet(sheetHead('إشراف الوردية', fmtLong(k) + ' · ' + SH[t].label) +
       opts.map(function (o) {
         var on = (cur === o.id) || (!cur && !o.id);
         return '<button type="button" class="pick-row' + (on ? ' on' : '') + '" data-action="duty-set" data-key="' + k + '" data-type="' + t + '" data-code="' + esc(o.id) + '">' + esc(o.name) + '</button>';
@@ -2284,7 +2376,7 @@
       if (!state.assignments[k]) state.assignments[k] = H.emptyDay();
       state.assignments[k][f] = code || '';
       closeSheet();
-      toast(code ? 'تم تعيين مشرفة الشفت' : 'تم إلغاء مشرفة الشفت');
+      toast(code ? 'تم تعيين إشراف الوردية' : 'تم إلغاء إشراف الوردية');
       render();
     }).catch(function (e) { if (window.console) console.error(e); toast('تعذّر الحفظ'); });
   }
@@ -2292,7 +2384,7 @@
   function openDay(k) {
     var me = state.me, myType = myShiftOn(k, me), myDuty = dutyShiftOn(k, me);
     var dutyBanner = myDuty
-      ? '<div class="duty-mine">أنتِ مشرفة الشفت لوردية <b>' + SH[myDuty].label + '</b> · <span class="num">' + timeLabel(myDuty) + '</span></div>'
+      ? '<div class="duty-mine">إشراف الوردية لهذا الحساب — وردية <b>' + SH[myDuty].label + '</b> · <span class="num">' + timeLabel(myDuty) + '</span></div>'
       : '';
     var secs = ORDER.map(function (t) {
       var list = dayOf(k)[t];
@@ -2318,7 +2410,7 @@
       var headUnlock = state.role === 'head'
         ? '<button type="button" class="btn btn-ghost btn-block" style="margin-top:8px" data-action="unlock-day" data-key="' + k + '">فتح هذا اليوم للتعديل (مسجَّل)</button>'
         : '';
-      openSheet(sheetHead(fmtLong(k), 'إجمالي <span class="num">' + assignedCount(k) + '</span> من <span class="num">' + requiredCount() + '</span> ممرضة') +
+      openSheet(sheetHead(fmtLong(k), 'إجمالي <span class="num">' + assignedCount(k) + '</span> من <span class="num">' + requiredCount() + '</span> عضو') +
         dutyBanner + lockBanner(k) + secs + headUnlock);
       return;
     }
@@ -2332,7 +2424,7 @@
         (k < todayKey() ? '<button type="button" class="btn btn-ghost btn-block" style="margin-top:8px" data-action="relock-day" data-key="' + k + '">إعادة قفل هذا اليوم</button>' : '')
       : '';
 
-    openSheet(sheetHead(fmtLong(k), 'إجمالي <span class="num">' + assignedCount(k) + '</span> من <span class="num">' + requiredCount() + '</span> ممرضة' +
+    openSheet(sheetHead(fmtLong(k), 'إجمالي <span class="num">' + assignedCount(k) + '</span> من <span class="num">' + requiredCount() + '</span> عضو' +
       (isDraft(k) ? ' · مسودة' : '')) + dutyBanner + secs + actions + adminLink);
   }
 
@@ -2374,7 +2466,7 @@
         if (t) mineList.push({ nurseId: me, dateKey: k, type: t });
       });
       mineList = mineList.slice(0, 14);
-      body = '<div class="sec-head"><span class="sec-title">اختر ورديتك</span><span class="sec-note">' + mineList.length + ' وردية قادمة</span></div>' +
+      body = '<div class="sec-head"><span class="sec-title">اختيار الوردية</span><span class="sec-note">' + mineList.length + ' وردية قادمة</span></div>' +
         (mineList.map(function (s) {
           return '<button type="button" class="pick-row" data-action="wiz-mine" data-key="' + s.dateKey + '" data-type="' + s.type + '">' +
             '<span class="pill t-' + s.type + '" style="width:26px;flex:0 0 26px">' + SH[s.type].short + '</span>' +
@@ -2386,8 +2478,8 @@
 
     if (w.step === 2) {
       if (!w.target) {
-        var others = D.STAFF.filter(function (n) { return n.id !== me; });
-        body = '<div class="sec-head"><span class="sec-title">اختر الزميلة</span><span class="sec-note">' + others.length + ' ممرضة</span></div>' +
+        var others = D.STAFF.filter(function (n) { return n.id !== me && compatibleSlots(n.id, w.mine).length > 0; });
+        body = '<div class="sec-head"><span class="sec-title">اختيار عضو الفريق</span><span class="sec-note">' + others.length + ' عضو</span></div>' +
           others.map(function (n) {
             var cnt = compatibleSlots(n.id, w.mine).length;
             return '<button type="button" class="pick-row" data-action="wiz-target" data-id="' + n.id + '">' +
@@ -2408,8 +2500,8 @@
               '<span class="pick-main"><span class="pick-t">' + fmtLong(s.dateKey) + '</span>' +
               '<span class="pick-s">' + SH[s.type].label + ' · <span class="num">' + timeLabel(s.type) + '</span></span></span>' +
               '<span class="pick-chev">›</span></button>';
-          }).join('') || '<div class="empty-state"><b>لا توجد وردية مناسبة</b>جرّب زميلة أخرى أو وردية مختلفة</div>');
-        nav = '<div class="wiz-nav"><button type="button" class="btn btn-ghost" data-action="wiz-back-nurse">زميلة أخرى</button></div>';
+          }).join('') || '<div class="empty-state"><b>لا توجد وردية مناسبة</b>اختيار عضو آخر أو وردية مختلفة</div>');
+        nav = '<div class="wiz-nav"><button type="button" class="btn btn-ghost" data-action="wiz-back-nurse">عضو آخر</button></div>';
       }
     }
 
@@ -2430,7 +2522,7 @@
 
     openSheet(sheetHead('طلب تبديل وردية', 'الخطوة <span class="num">' + w.step + '</span> من <span class="num">3</span>') + bars + body + nav);
   }
-  /* ---------- الزملاء (رئيسة التمريض) ---------- */
+  /* ---------- الفريق (إدارة التمريض) ---------- */
   function shiftCountsFor(nurseId, keys) {
     var c = { day: 0, night: 0, total: 0, hours: 0 };
     for (var i = 0; i < keys.length; i++) {
@@ -2467,16 +2559,16 @@
     var avg = D.STAFF.length ? (totals.total / D.STAFF.length).toFixed(1) : '0';
 
     var head = '<div class="card card-tight" style="margin-bottom:10px">' +
-      '<div class="sec-head"><span class="sec-title">الزملاء — ' + MONTH_NAMES[mi.m - 1] + ' ' + mi.y + '</span>' +
-      '<span class="sec-note"><span class="num">' + staffPool().length + '</span> زميلة</span></div>' +
+      '<div class="sec-head"><span class="sec-title">الفريق — ' + MONTH_NAMES[mi.m - 1] + ' ' + mi.y + '</span>' +
+      '<span class="sec-note"><span class="num">' + staffPool().length + '</span> عضو</span></div>' +
       '<div class="stats">' +
         '<div class="stat"><div class="stat-num num">' + totals.total + '</div><div class="stat-lbl">وردية موزّعة</div></div>' +
         '<div class="stat t-day"><div class="stat-num num">' + totals.day + '</div><div class="stat-lbl">نهاري</div></div>' +
         '<div class="stat t-night"><div class="stat-num num">' + totals.night + '</div><div class="stat-lbl">ليلي</div></div>' +
       '</div>' +
-      '<div class="small muted" style="margin-top:8px">أيام أقل من الحد الأدنى: <b class="num">' + shortDays + '</b> · المتوسط لكل ممرضة: <b class="num">' + avg + '</b> وردية</div>' +
-      '<div class="search-row" style="margin-top:10px"><input class="f-in" id="staffSearch" type="search" placeholder="ابحثي بالاسم أو الكود…" value="' + esc(state.staffQ || '') + '"></div>' +
-      (canEdit ? '<button type="button" class="btn btn-primary btn-block" data-action="new-staff">إضافة زميلة أو مشرفة</button>' : '') +
+      '<div class="small muted" style="margin-top:8px">أيام أقل من الحد الأدنى: <b class="num">' + shortDays + '</b> · المتوسط لكل عضو: <b class="num">' + avg + '</b> وردية</div>' +
+      '<div class="search-row" style="margin-top:10px"><input class="f-in" id="staffSearch" type="search" placeholder="بحث بالاسم أو الكود…" value="' + esc(state.staffQ || '') + '"></div>' +
+      (canEdit ? '<button type="button" class="btn btn-primary btn-block" data-action="new-staff">إضافة عضو أو إشراف</button>' : '') +
       '<button type="button" class="btn btn-primary btn-block" data-action="open-report">تقرير الشهر وطباعته (A4)</button>' +
       '<button type="button" class="btn btn-ghost btn-block" style="margin-top:8px" data-action="open-pen">سجل الجزاءات</button>' +
       '</div>';
@@ -2485,7 +2577,7 @@
       var c = r.c;
       var inner = '<span class="pa">' + initials(r.n.name) + '</span>' +
         '<span class="pick-main"><span class="pick-t">' + esc(r.n.name) +
-        (r.n.role === 'supervisor' ? '<span class="sup-badge">مشرفة</span>' : '') + '</span>' +
+        (r.n.role === 'supervisor' ? '<span class="sup-badge">إشراف</span>' : '') + '</span>' +
         '<span class="pick-s"><span class="num">' + esc(r.n.code || r.n.id) + '</span> · ن <span class="num">' + c.day +
         '</span> · ل <span class="num">' + c.night + '</span></span></span>' +
         (penCountFor(r.n.id) ? '<span class="pen-badge num" title="جزاءات سارية">' + penCountFor(r.n.id) + '</span>' : '') +
@@ -2497,8 +2589,8 @@
 
     $('#view-staff').innerHTML = demoNote() + head +
       '<div class="card"><div class="sec-head"><span class="sec-title">القائمة</span>' +
-      '<span class="sec-note">' + (canEdit ? 'اضغطي على الاسم للتعديل' : 'قائمة القسم') + '</span></div>' +
-      (rows || '<div class="empty-state"><b>لا نتيجة</b>جرّبي جزءاً من الاسم أو الكود</div>') + '</div>';
+      '<span class="sec-note">' + (canEdit ? 'الضغط على الاسم يفتح التعديل' : 'قائمة القسم') + '</span></div>' +
+      (rows || '<div class="empty-state"><b>لا نتيجة</b>يمكن البحث بجزء من الاسم أو الكود</div>') + '</div>';
 
     var si = $('#staffSearch');
     if (si) {
@@ -2511,11 +2603,11 @@
     }
   }
 
-  /* ---------- إضافة زميلة أو مشرفة: سجل الكادر والحساب في خطوة واحدة ---------- */
+  /* ---------- إضافة عضو أو إشراف: سجل الكادر والحساب في خطوة واحدة ---------- */
   function openNewStaff() {
-    if (state.role !== 'head') { toast('الإضافة لرئيسة التمريض فقط'); return; }
+    if (state.role !== 'head') { toast('الإضافة لإدارة التمريض فقط'); return; }
     state.nsRole = 'nurse';
-    openSheet(sheetHead('إضافة زميلة أو مشرفة', 'سجل الكادر وحساب الدخول معاً') +
+    openSheet(sheetHead('إضافة عضو أو إشراف', 'سجل الكادر وحساب الدخول معاً') +
       '<label class="gate-lbl" for="nsName">الاسم كما يظهر في التطبيق</label>' +
       '<input class="gate-in" id="nsName" type="text" placeholder="مثال: سارة محمد" autocomplete="off">' +
       '<label class="gate-lbl" for="nsCode">كود الدخول</label>' +
@@ -2523,11 +2615,11 @@
       '<div class="small muted" style="margin:-6px 2px 12px">حروف إنجليزية صغيرة وأرقام، من 3 إلى 20.</div>' +
       '<label class="gate-lbl">الدور</label>' +
       '<div class="seg" id="nsRole">' +
-        '<button type="button" class="seg-btn on" data-action="ns-role" data-role="nurse">ممرضة</button>' +
-        '<button type="button" class="seg-btn" data-action="ns-role" data-role="supervisor">مشرفة</button>' +
+        '<button type="button" class="seg-btn on" data-action="ns-role" data-role="nurse">عضو</button>' +
+        '<button type="button" class="seg-btn" data-action="ns-role" data-role="supervisor">إشراف</button>' +
       '</div>' +
       '<label class="keep-row" style="margin-top:14px"><input type="checkbox" id="nsAcc" checked><span>إنشاء حساب الدخول الآن</span></label>' +
-      '<div class="small muted" style="margin:-4px 2px 12px">ستظهر كلمة المرور المؤقتة مرة واحدة بعد الحفظ، وتُطلب منها تغييرها في أول دخول.</div>' +
+      '<div class="small muted" style="margin:-4px 2px 12px">ستظهر كلمة المرور المؤقتة مرة واحدة بعد الحفظ، ويُطلب تغييرها في أول دخول.</div>' +
       '<button type="button" class="btn btn-primary btn-block" data-action="save-new-staff">حفظ وإضافة</button>');
   }
 
@@ -2548,28 +2640,28 @@
     staffPool().forEach(function (x) { if ((x.order || 0) >= order) order = (x.order || 0) + 1; });
     var btn = $('[data-action="save-new-staff"]');
     if (btn) { btn.disabled = true; btn.textContent = 'جارٍ الحفظ…'; }
-    var rec = { id: code, name: name, code: code, role: role, order: order, job: role === 'supervisor' ? 'مشرفة تمريض' : 'تمريض' };
+    var rec = { id: code, name: name, code: code, role: role, order: order, job: role === 'supervisor' ? 'إشراف تمريض' : 'تمريض' };
     db.collection(STAFF).doc(code).set({ name: name, code: code, job: rec.job, role: role, order: order }).then(function () {
-      logChange('staff', 'إضافة ' + (role === 'supervisor' ? 'مشرفة' : 'ممرضة') + ': ' + name + ' (' + code + ')', {});
+      logChange('staff', 'إضافة ' + (role === 'supervisor' ? 'إشراف' : 'عضو') + ': ' + name + ' (' + code + ')', {});
       var makeAcc = $('#nsAcc') ? $('#nsAcc').checked : true;
       if (!makeAcc) { closeSheet(); toast('أُضيفت ' + name.split(' ')[0]); return; }
       return createAccount(code, rec);
     }).catch(function (e) {
       if (window.console) console.error(e);
       if (btn) { btn.disabled = false; btn.textContent = 'حفظ وإضافة'; }
-      toast('تعذّر الحفظ — حاولي مرة أخرى');
+      toast('تعذّر الحفظ — يُرجى إعادة المحاولة');
     });
   }
 
   function openStaffEdit(id) {
     if (state.role !== 'head') return;
     var n = nurseById(id);
-    openSheet(sheetHead('تعديل بيانات الزميلة', esc(n.name)) +
+    openSheet(sheetHead('تعديل بيانات عضو الفريق', esc(n.name)) +
       '<label class="gate-lbl" for="stName">الاسم كما يظهر في التطبيق</label>' +
       '<input class="gate-in" id="stName" type="text" value="' + esc(n.name) + '">' +
       '<label class="gate-lbl" for="stCode">كود الدخول</label>' +
       '<input class="gate-in num" id="stCode" type="text" value="' + esc(n.code || n.id) + '" autocapitalize="off" autocorrect="off" spellcheck="false">' +
-      '<div class="small muted" style="margin:-6px 2px 14px">حروف إنجليزية صغيرة وأرقام فقط. تغيير الكود يغيّر ما تكتبه هي عند الدخول، ولا يغيّر كلمة المرور.</div>' +
+      '<div class="small muted" style="margin:-6px 2px 14px">حروف إنجليزية صغيرة وأرقام فقط. تغيير الكود يغيّر ما يُكتب عند الدخول، ولا يغيّر كلمة المرور.</div>' +
       '<button type="button" class="btn btn-primary btn-block" data-action="save-staff" data-id="' + id + '">حفظ</button>');
   }
 
@@ -2601,7 +2693,7 @@
     }).catch(function (e) {
       if (window.console) console.error(e);
       if (btn) { btn.disabled = false; btn.textContent = 'حفظ'; }
-      toast('تعذّر الحفظ — حاولي مرة أخرى');
+      toast('تعذّر الحفظ — يُرجى إعادة المحاولة');
     });
   }
 
@@ -2615,7 +2707,7 @@
   }
   function enableNotify() {
     if (!notifySupported()) { toast('هذا المتصفح لا يدعم التنبيهات'); return; }
-    if (Notification.permission === 'denied') { toast('التنبيهات مرفوضة من إعدادات المتصفح — افتحيها من هناك'); return; }
+    if (Notification.permission === 'denied') { toast('التنبيهات مرفوضة من إعدادات المتصفح — يُفتح الإذن من هناك'); return; }
     Notification.requestPermission().then(function (p) {
       if (p === 'granted') {
         db.collection(USERS).doc(state.uid).set({ notify: true }, { merge: true }).catch(function () { });
@@ -2683,7 +2775,7 @@
         '<div class="rep-head">' +
           '<div><h1>تقرير عندنا شفت</h1>' +
           '<div class="rep-sub">' + esc(D.DEPT) + ' · ' + MONTH_NAMES[mi.m - 1] + ' ' + mi.y + '</div></div>' +
-          '<div class="rep-meta">تاريخ التقرير: <span class="num">' + stamp + '</span><br>عدد الممرضات: <span class="num">' + D.STAFF.length + '</span></div>' +
+          '<div class="rep-meta">تاريخ التقرير: <span class="num">' + stamp + '</span><br>عدد أعضاء الطاقم: <span class="num">' + D.STAFF.length + '</span></div>' +
         '</div>' +
         '' +
         '<div class="rep-summary">' +
@@ -2691,12 +2783,12 @@
           '<span>نهاري<b class="num">' + t.day + '</b></span>' +
           '<span>ليلي<b class="num">' + t.night + '</b></span>' +
           '<span>إجمالي الساعات<b class="num">' + t.hours + '</b></span>' +
-          '<span>المتوسط لكل ممرضة<b class="num">' + avg + '</b></span>' +
+          '<span>المتوسط لكل عضو<b class="num">' + avg + '</b></span>' +
           '<span>أيام أقل من الحد الأدنى<b class="num">' + shortDays + '</b></span>' +
         '</div>' +
         '<table class="rep-table">' +
           '<thead><tr>' +
-            '<th>#</th><th>الممرضة</th><th>الكود</th><th>نهاري</th><th>ليلي</th><th>الإجمالي</th><th>ساعات</th>' +
+            '<th>#</th><th>عضو الطاقم</th><th>الكود</th><th>نهاري</th><th>ليلي</th><th>الإجمالي</th><th>ساعات</th>' +
           '</tr></thead>' +
           '<tbody>' + rows + '</tbody>' +
           '<tfoot><tr>' +
@@ -2739,12 +2831,12 @@
     }).catch(function (e) {
       if (window.console) console.error(e);
       if (btn) { btn.disabled = false; btn.textContent = 'حفظ'; }
-      ownErr('تعذّر الحفظ — حاولي مرة أخرى');
+      ownErr('تعذّر الحفظ — يُرجى إعادة المحاولة');
     });
   }
 
   function openOwnPass() {
-    openSheet(sheetHead('تغيير كلمة المرور', 'أدخلي كلمتك الحالية ثم الجديدة') +
+    openSheet(sheetHead('تغيير كلمة المرور', 'إدخال كلمة المرور الحالية ثم الجديدة') +
       '<label class="gate-lbl" for="curPass">كلمة المرور الحالية</label>' +
       '<input class="gate-in" id="curPass" type="password" autocomplete="current-password">' +
       '<label class="gate-lbl" for="ownP1">كلمة المرور الجديدة</label>' +
@@ -2759,11 +2851,11 @@
     var cur = $('#curPass'), p1 = $('#ownP1'), p2 = $('#ownP2');
     if (!cur || !p1 || !p2) return;
     var a = p1.value || '', b = p2.value || '';
-    if (!cur.value) { ownErr('أدخلي كلمة المرور الحالية'); return; }
+    if (!cur.value) { ownErr('يُرجى إدخال كلمة المرور الحالية'); return; }
     if (a.length < 8) { ownErr('كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل'); return; }
     if (a !== b) { ownErr('كلمتا المرور غير متطابقتين'); return; }
     var u = auth.currentUser;
-    if (!u || !u.email) { ownErr('انتهت الجلسة. سجّلي الدخول من جديد.'); return; }
+    if (!u || !u.email) { ownErr('انتهت الجلسة. يُرجى تسجيل الدخول من جديد.'); return; }
     var btn = $('[data-action="save-own-pass"]');
     if (btn) { btn.disabled = true; btn.textContent = 'جارٍ الحفظ…'; }
     ownErr('');
@@ -2776,10 +2868,10 @@
     }).catch(function (e) {
       if (window.console) console.error(e);
       if (btn) { btn.disabled = false; btn.textContent = 'حفظ كلمة المرور'; }
-      var msg = 'تعذّر تغيير كلمة المرور. حاولي مرة أخرى.';
+      var msg = 'تعذّر تغيير كلمة المرور. يُرجى إعادة المحاولة.';
       if (e && (e.code === 'auth/wrong-password' || e.code === 'auth/invalid-credential')) msg = 'كلمة المرور الحالية غير صحيحة';
-      else if (e && e.code === 'auth/weak-password') msg = 'كلمة المرور ضعيفة. استخدمي 8 أحرف أو أكثر.';
-      else if (e && e.code === 'auth/too-many-requests') msg = 'محاولات كثيرة. انتظري قليلاً ثم أعيدي المحاولة.';
+      else if (e && e.code === 'auth/weak-password') msg = 'كلمة المرور ضعيفة. استخدام 8 أحرف أو أكثر.';
+      else if (e && e.code === 'auth/too-many-requests') msg = 'محاولات كثيرة. الانتظار قليلاً ثم إعادة المحاولة.';
       ownErr(msg);
     });
   }
@@ -2802,7 +2894,7 @@
     if (v.length < 3) { ownErr('الاسم قصير جداً'); return; }
     db.collection('settings').doc('dept').set({ name: v }, { merge: true })
       .then(function () { D.setDept(v); applyDept(); closeSheet(); toast('تم تحديث اسم القسم'); })
-      .catch(function (e) { if (window.console) console.error(e); ownErr('تعذّر الحفظ — حاولي مرة أخرى'); });
+      .catch(function (e) { if (window.console) console.error(e); ownErr('تعذّر الحفظ — يُرجى إعادة المحاولة'); });
   }
 
   /* ---------- الرغبات: طلبات التفضيل الشهرية ---------- */
@@ -2883,14 +2975,14 @@
             (state.role === 'supervisor' ? '<button type="button" class="seg-btn" data-action="wish-tab" data-type="mine">رغبتي</button>' : '') +
           '</div>' +
           '<p class="small muted" style="margin:8px 2px 0">' + (isArchive
-            ? 'أرشيف ' + MONTH_NAMES[mi.m - 1] + ' ' + mi.y + ': طلبات اكتملت مراجعتها — للقراءة فقط. غيّري الشهر من الشريط بالأعلى لعرض شهر آخر.'
+            ? 'أرشيف ' + MONTH_NAMES[mi.m - 1] + ' ' + mi.y + ': طلبات اكتملت مراجعتها — للقراءة فقط. تغيير الشهر من الشريط بالأعلى يعرض شهراً آخر.'
             : 'الطلبات التي ما زالت تحتاج مراجعة. البطاقة تنتقل إلى الأرشيف بعد قبول كل أيامها.') + '</p>' +
         '</div>' +
         '<div class="card">' +
           '<div class="sec-head"><span class="sec-title">' + (isArchive ? 'الأرشيف' : 'الطلبات') + '</span>' +
-          '<span class="sec-note">' + (ids.length ? (isArchive ? 'مقروء فقط' : 'كل ممرضة في بطاقة واحدة') : 'لا شيء بعد') + '</span></div>' +
+          '<span class="sec-note">' + (ids.length ? (isArchive ? 'مقروء فقط' : 'كل عضو في بطاقة واحدة') : 'لا شيء بعد') + '</span></div>' +
           (rows || '<div class="empty-state"><b>' + (isArchive ? 'لا شيء في الأرشيف لهذا الشهر' : 'لا توجد طلبات بانتظار المراجعة') + '</b>' +
-            (isArchive ? 'الطلبات المكتملة تظهر هنا بعد قبول أيامها' : 'اختاري شهراً آخر من الشريط بالأعلى') + '</div>') +
+            (isArchive ? 'الطلبات المكتملة تظهر هنا بعد قبول أيامها' : 'اختيار شهر آخر من الشريط بالأعلى') + '</div>') +
         '</div>';
       return;
     }
@@ -2938,9 +3030,9 @@
     $('#view-wish').innerHTML =
       '<div class="card card-tight" style="margin-bottom:10px">' +
         '<div class="sec-head"><span class="sec-title">رغباتي — ' + MONTH_NAMES[mi.m - 1] + ' ' + mi.y + '</span>' +
-        '<span class="sec-note">اضغطي على أي يوم لإضافة رغبة</span></div>' +
-        '<p class="small muted" style="margin:0 2px 10px">اختاري الأيام والورديات التي تفضّلينها قبل نشر التوزيع. ' +
-          'الرغبة ليست تبديلاً: التبديل يكون بعد النشر على وردية مسجّلة لكِ.</p>' +
+        '<span class="sec-note">الضغط على أي يوم لإضافة رغبة</span></div>' +
+        '<p class="small muted" style="margin:0 2px 10px">اختيار الأيام والورديات المفضّلة قبل نشر التوزيع. ' +
+          'الرغبة ليست تبديلاً: التبديل يكون بعد النشر على وردية مسجّلة لك.</p>' +
         '<div class="week-head">' + WEEK_HEAD.map(function (w) { return '<span>' + w + '</span>'; }).join('') + '</div>' +
         '<div class="month-grid">' + cells + '</div>' +
       '</div>' +
@@ -2953,7 +3045,7 @@
           '<button type="button" class="seg-btn' + (showHistory ? ' on' : '') + '" data-action="wish-tab" data-type="nurse-history">السجل</button>' +
         '</div>' +
         (mineRows || '<div class="empty-state"><b>' + (showHistory ? 'لا يوجد سجل لهذا الشهر' : 'لا طلبات قيد المراجعة') + '</b>' +
-          (showHistory ? 'الطلبات المقبولة والمرفوضة تظهر هنا' : 'اضغطي على يوم في التقويم أعلاه') + '</div>') +
+          (showHistory ? 'الطلبات المقبولة والمرفوضة تظهر هنا' : 'الضغط على يوم في التقويم أعلاه') + '</div>') +
       '</div>';
   }
 
@@ -3004,7 +3096,7 @@
       '<div class="wg-head">' + avatarHTML(nurseId, 'id-av') +
         '<span class="wg-tx"><span class="wg-name">' + esc(n.name) + '</span>' +
         '<span class="wg-sub"><span class="num">' + esc(n.code || nurseId) + '</span> · <span class="num">' + items.length + '</span> يوم</span>' +
-        (isSupCode(nurseId) ? '<span class="sup-badge">مشرفة</span>' : '') + '</span>' +
+        (isSupCode(nurseId) ? '<span class="sup-badge">إشراف</span>' : '') + '</span>' +
         '<span class="badge ' + st.cls + '">' + st.label + '</span>' +
       '</div>' +
       '<div class="wg-days"' + ((readonly && !open) ? ' hidden' : '') + '>' + rows + '</div>' +
@@ -3064,7 +3156,7 @@
     var n = nurseById(nurseId);
     openSheet(sheetHead('رفض كل أيام ' + esc(n.name), items.length + ' يوم بانتظار المراجعة') +
       '<label class="gate-lbl">سبب الرفض</label>' +
-      '<input class="gate-in" id="rejReason" type="text" maxlength="200" placeholder="سبب قصير يظهر للممرضة">' +
+      '<input class="gate-in" id="rejReason" type="text" maxlength="200" placeholder="سبب قصير يظهر لعضو الطاقم">' +
       '<div class="gate-err" id="wishErr" hidden></div>' +
       '<button type="button" class="btn btn-danger btn-block" style="margin-top:10px" data-action="wish-reject-all-save" data-nurse="' + esc(nurseId) + '">رفض الكل</button>');
   }
@@ -3072,7 +3164,7 @@
   function rejectAllWishes(nurseId) {
     var el = $('#rejReason');
     var reason = el ? el.value.trim().slice(0, 200) : '';
-    if (!reason) { wishErr('اكتبي سبباً قصيراً'); return; }
+    if (!reason) { wishErr('يُرجى كتابة سبب قصير'); return; }
     var items = monthPendingWishes(nurseId);
     var batch = db.batch();
     items.forEach(function (w) {
@@ -3129,7 +3221,7 @@
         '<div class="row"><span>الحالة</span><b>مقبولة ومسجّلة</b></div>' +
         (w.note ? '<div class="row"><span>ملاحظتي</span><b style="font-weight:600">' + esc(w.note) + '</b></div>' : '') +
       '</div>' +
-      '<p class="small muted" style="margin:10px 2px">هذه الرغبة مقبولة ومسجّلة في التوزيع، فلا تُعدَّل من هنا. إن لم تستطيعي الحضور فاطلبي إلغاء الوردية من التوزيعة.</p>' +
+      '<p class="small muted" style="margin:10px 2px">هذه الرغبة مقبولة ومسجّلة في التوزيع، فلا تُعدَّل من هنا. إن تعذّر الحضور فيُطلب إلغاء الوردية من التوزيعة.</p>' +
       '<button type="button" class="btn btn-primary btn-block" style="margin-top:8px" data-action="close-sheet">تم</button>');
   }
 
@@ -3139,7 +3231,7 @@
     var dk = w ? w.dateKey : (dateKey || todayKey());
     var tp = w ? w.type : 'day';
     state.wishDraft = { id: id || null, dateKey: dk, type: tp };
-    openSheet(sheetHead(w ? 'تعديل الرغبة' : 'رغبة جديدة', 'اختاري التاريخ والوردية') +
+    openSheet(sheetHead(w ? 'تعديل الرغبة' : 'رغبة جديدة', 'اختيار التاريخ والوردية') +
       '<label class="gate-lbl" for="wishDate">التاريخ</label>' +
       '<input class="gate-in num" id="wishDate" type="date" value="' + dk + '">' +
       '<label class="gate-lbl">الوردية</label>' +
@@ -3174,7 +3266,7 @@
     if (!WISH_TYPES[d.type]) d.type = 'day';
     var di = $('#wishDate');
     var dk = (di && di.value) ? di.value : d.dateKey;
-    if (!dk || !/^\d{4}-\d{2}-\d{2}$/.test(dk)) { wishErr('اختاري تاريخاً صحيحاً'); return; }
+    if (!dk || !/^\d{4}-\d{2}-\d{2}$/.test(dk)) { wishErr('يُرجى اختيار تاريخ صحيح'); return; }
     if (isLocked(dk)) { wishErr('هذا اليوم منتهٍ — لا يمكن إضافة رغبة فيه'); return; }
     var noteEl = $('#wishNote');
     var note = noteEl ? noteEl.value.trim().slice(0, 240) : '';
@@ -3187,7 +3279,7 @@
     var failed = function (e) {
       if (window.console) console.error(e);
       if (btn) { btn.disabled = false; btn.textContent = d.id ? 'حفظ التعديل' : 'إرسال الطلب'; }
-      wishErr('تعذّر الحفظ — حاولي مرة أخرى');
+      wishErr('تعذّر الحفظ — يُرجى إعادة المحاولة');
     };
 
     if (d.id) {
@@ -3208,7 +3300,7 @@
           .catch(failed);
         return;
       }
-      /* معرّف ثابت من الممرضة واليوم: رغبة واحدة لكل يوم مهما تكرّرت الضغطة،
+      /* معرّف ثابت من عضو الطاقم واليوم: رغبة واحدة لكل يوم مهما تكرّرت الضغطة،
          والكتابة الثانية تستبدل الأولى بدل أن تصنع ثانية. «نهاري مع ليلي» هو طريق طلب الورديتين. */
       var wishDoc = db.collection('wishes').doc(state.uid + '_' + dk);
       wishDoc.set({
@@ -3297,7 +3389,7 @@
     });
     openSheet(sheetHead('إضافة إلى الجدول', fmtLong(w.dateKey) + ' · ' + wishLabel(w.type)) +
       '<div class="summary">' +
-        '<div class="row"><span>الممرضة</span><b>' + esc(nurseById(w.nurseId).name) + '</b></div>' +
+        '<div class="row"><span>عضو الطاقم</span><b>' + esc(nurseById(w.nurseId).name) + '</b></div>' +
         '<div class="row"><span>الوردية المطلوبة</span><b>' + wishLabel(w.type) + '</b></div>' +
         rows +
         '<div class="row"><span>الحالة</span><b>' + (allAlready ? 'مسجّلة بالفعل في هذه الورديات' : 'ستُضاف إلى الورديات الناقصة') + '</b></div>' +
@@ -3305,7 +3397,7 @@
       (allAlready
         ? '<div class="small muted" style="margin:10px 2px">لن يتغيّر شيء في الجدول.</div>' +
           '<button type="button" class="btn btn-primary btn-block" style="margin-top:8px" data-action="close-sheet">تم</button>'
-        : '<button type="button" class="btn btn-primary btn-block" style="margin-top:12px" data-action="wish-apply" data-id="' + id + '">أضيفيها إلى الجدول</button>' +
+        : '<button type="button" class="btn btn-primary btn-block" style="margin-top:12px" data-action="wish-apply" data-id="' + id + '">إضافتها إلى الجدول</button>' +
           '<button type="button" class="btn btn-ghost btn-block" style="margin-top:8px" data-action="close-sheet">لاحقاً</button>'));
   }
 
@@ -3341,8 +3433,8 @@
           : 'أُضيفت إلى توزيع ' + fmtShort(w.dateKey)));
     }).catch(function (e) {
       if (window.console) console.error(e);
-      if (btn) { btn.disabled = false; btn.textContent = 'أضيفيها إلى الجدول'; }
-      toast('تعذّرت الإضافة — تأكدي من الاتصال');
+      if (btn) { btn.disabled = false; btn.textContent = 'إضافتها إلى الجدول'; }
+      toast('تعذّرت الإضافة — يُرجى التحقق من الاتصال');
     });
   }
 
@@ -3350,7 +3442,7 @@
     var w = wishById(id);
     if (!w) return;
     openSheet(sheetHead('رفض الرغبة', fmtLong(w.dateKey) + ' · ' + wishLabel(w.type)) +
-      '<label class="gate-lbl" for="rejReason">سبب الرفض (تراه الممرضة)</label>' +
+      '<label class="gate-lbl" for="rejReason">سبب الرفض (يراه عضو الطاقم)</label>' +
       '<textarea class="note" id="rejReason" placeholder="مثال: العدد مكتمل في هذه الوردية"></textarea>' +
       '<div class="gate-err" id="wishErr" hidden></div>' +
       '<button type="button" class="btn btn-danger btn-block" style="margin-top:10px" data-action="wish-reject-save" data-id="' + id + '">رفض الطلب</button>');
@@ -3360,7 +3452,7 @@
     logChange('wish', 'رفض طلب رغبة ' + id, { wish: id });
     var el = $('#rejReason');
     var reason = el ? el.value.trim().slice(0, 200) : '';
-    if (!reason) { wishErr('اكتبي سبباً قصيراً'); return; }
+    if (!reason) { wishErr('يُرجى كتابة سبب قصير'); return; }
     db.collection('wishes').doc(id).update({
       status: 'rejected', rejectReason: reason, reviewedBy: state.uid, reviewedAt: nowTs()
     }).then(function () {
@@ -3394,27 +3486,36 @@
   }
 
   /* ختم يبيّن أن ما على الشاشة محفوظ محلياً وليس حياً */
+  /* ختم يبيّن أن ما على الشاشة محفوظ على الجهاز وليس حياً */
   function paintCacheStamp() {
     var el = document.getElementById('cacheStamp');
-    /* الختم لا يظهر إلا عند انقطاع فعلي */
     var off = (typeof navigator !== 'undefined' && navigator.onLine === false);
-    if (!state.daysFromCache || !off) { if (el) el.remove(); return; }
-    if (typeof navigator !== 'undefined' && navigator.onLine !== false && state.cacheStaleChecked) { /* يبقى حتى تصل لقطة حيّة */ }
+    if (!state.daysFromCache || !off) {
+      if (el) el.remove();
+      document.body.classList.remove('wd-stamp');
+      return;
+    }
     if (!el) {
       el = document.createElement('div');
       el.id = 'cacheStamp';
       el.setAttribute('role', 'status');
-      el.style.cssText = 'position:fixed;inset-inline:0;bottom:78px;margin:0 auto;width:max-content;max-width:86%;' +
-        'padding:7px 12px;border-radius:999px;font:600 11.5px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;' +
-        'background:rgba(24,32,48,.88);color:#fff;z-index:60;text-align:center;pointer-events:none';
+      el.setAttribute('aria-live', 'polite');
       document.body.appendChild(el);
     }
-    var hh = '';
+    var when = '';
     try {
       var d = new Date(state.daysCachedAt || Date.now());
-      hh = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
-    } catch (e) { }
-    el.textContent = 'بيانات محفوظة على الجهاز · آخر تحديث ' + hh + ' — التوزيع قد لا يكون محدّثاً';
+      var n = new Date();
+      var months = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+      var hh = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+      var same = d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
+      when = same ? ('النهاردة ' + hh) : (d.getDate() + ' ' + months[d.getMonth()] + ' — ' + hh);
+    } catch (e) { when = ''; }
+    el.innerHTML = '<b>مفيش نت — دي آخر نسخة محفوظة على الجهاز</b>' +
+      '<span>آخر تحديث للبيانات: ' + when + '</span>' +
+      '<span>أي تعديل دلوقتي مش هيوصل — لازم ترجع الشبكة الأول.</span>';
+    document.body.classList.add('wd-stamp');
+    try { document.documentElement.style.setProperty('--stamp-h', el.offsetHeight + 'px'); } catch (e) { }
   }
 
   if (typeof window !== 'undefined') {
@@ -3437,7 +3538,7 @@
   }
   function fail(e) {
     if (window.console) console.error(e);
-    toast('تعذّر الحفظ — تأكدي من الاتصال ثم أعيدي المحاولة');
+    toast('تعذّر الحفظ — يُرجى التحقق من الاتصال ثم إعادة المحاولة');
   }
 
   function setView(v) {
@@ -3456,13 +3557,13 @@
 
   function setDayLock(k, locked, reason) {
     logChange('lock', (locked ? 'قفل يوم ' : 'فتح يوم ') + k, { day: k });
-    if (state.role !== 'head') { toast('القفل والفتح لرئيسة التمريض فقط'); return Promise.resolve(false); }
+    if (state.role !== 'head') { toast('القفل والفتح لإدارة التمريض فقط'); return Promise.resolve(false); }
     var me = nurseById(state.me);
     var entry = {
       locked: locked,
       at: new Date().toISOString(),
       by: state.uid,
-      byName: me ? me.name : 'رئيسة التمريض'
+      byName: me ? me.name : 'إدارة التمريض'
     };
     if (reason) entry.reason = reason;
     return db.collection('dayLocks').doc(k).set({
@@ -3503,7 +3604,7 @@
   }
 
   /* ---------- فحوص الوردية: تحذيرات لا حواجز ----------
-     لا تمنع أبداً: رئيسة التمريض قد تحتاج تغطية فجوة في السادسة صباحاً.
+     لا تمنع أبداً: إدارة التمريض قد تحتاج تغطية فجوة في السادسة صباحاً.
      كل تجاوز يُسجَّل بسببه، والعدد يُعرض ليكون حقيقة لا اتهاماً. */
   function shiftSpan(k, type) {
     var d = H.parseKey(k), sh = SH[type] || { start: '09:00', end: '21:00' };
@@ -3578,7 +3679,7 @@
     var p = state.pendingOverride;
     if (!p) return;
     var reason = ((document.getElementById('ovReason') || {}).value || '').trim();
-    if (!reason) { toast('اكتبي سبب التجاوز أولاً'); return; }
+    if (!reason) { toast('يُرجى كتابة سبب التجاوز أولاً'); return; }
     logChange('override', 'تجاوز تنبيه وردية: ' + p.warns.map(function (w) { return w.text; }).join(' / '),
       { reason: reason, day: p.k, type: p.type, nurseId: p.nurseId, codes: p.warns.map(function (w) { return w.code; }) });
     state.pendingOverride = null;
@@ -3626,7 +3727,7 @@
     renderHeader();
     renderAdmin();
 
-    /* المشرفة لا تنشر: كتابتها لا تلمس حالة اليوم */
+    /* الإشراف لا تنشر: كتابتها لا تلمس حالة اليوم */
     var payload = { updatedAt: nowTs(), updatedBy: state.uid };
     if (asHead) payload.status = 'draft';
     payload[type] = next[type] || [];
@@ -3703,18 +3804,27 @@
     if (!s || s.status !== 'pending') return;
     if (!H.canTake(state.assignments, s.targetId, s.from.dateKey, s.from.type, s.to) ||
         !H.canTake(state.assignments, s.requesterId, s.to.dateKey, s.to.type, s.from)) {
-      toast('لا يمكن التبديل: ستصبح إحداكما في ورديتين في اليوم نفسه');
+      toast('لا يمكن التبديل: سيكون أحد الطرفين في ورديتين في اليوم نفسه');
       return;
     }
     s.status = 'accepted';
     s.applied = false;
     render();
+    /* swap-await-head: القبول لا يغيّر الجدول. التبديل ينتظر موافقة الإدارة. */
     db.collection(SWAPS).doc(id).update({ status: 'accepted', resolvedAt: nowTs(), applied: false, acceptedBy: state.uid })
-      .then(function () { return applySwapToDays(s); })
-      .then(function () { toast('تم التبديل بينكما بنجاح'); })
+      .then(function () {
+        try {
+          notifyReviewers('swap', 'تبديل بانتظار موافقتك · ' +
+            nurseById(s.requesterId).name.split(' ')[0] + ' ⇄ ' + nurseById(s.targetId).name.split(' ')[0] +
+            ' · ' + fmtShort(s.from.dateKey), s.from.dateKey);
+        } catch (e) { }
+        toast('تم القبول — الطلب اتحوّل للإدارة للموافقة');
+        render();
+      })
       .catch(function (e) {
         if (window.console) console.error(e);
-        toast('تم القبول، لكن تعذّر تحديث الجدول — اضغطي «تطبيق التبديل»');
+        s.status = 'pending';
+        toast('تعذّر قبول الطلب — جرّب تاني');
         render();
       });
   }
@@ -3723,9 +3833,22 @@
     var s = null;
     for (var i = 0; i < state.swaps.length; i++) if (state.swaps[i].id === id) s = state.swaps[i];
     if (!s || s.status !== 'accepted' || s.applied) return;
+    /* اليوم المقفول: رسالة واضحة بدل رفض صامت */
+    var lk = state.locks || {};
+    if (lk[s.from.dateKey] || lk[s.to.dateKey]) {
+      var locked = lk[s.from.dateKey] ? s.from.dateKey : s.to.dateKey;
+      toast('يوم ' + fmtShort(locked) + ' مقفول — افتح القفل الأول عشان تقدر تطبّق التبديل');
+      return;
+    }
     applySwapToDays(s)
       .then(function () { toast('تم تطبيق التبديل على الجدول'); })
-      .catch(function (e) { fail(e); });
+      .catch(function (e) {
+        if (e && e.code === 'permission-denied') {
+          toast('مش قادر أطبّق التبديل — فيه يوم مقفول. افتح القفل وجرّب تاني');
+          return;
+        }
+        fail(e);
+      });
   }
 
   function resolveSwap(id, status) {
@@ -3848,7 +3971,7 @@
       case 'duty-open': openDutySheet(key, t.getAttribute('data-type') || 'day'); break;
       case 'duty-set': setDuty(key, t.getAttribute('data-type') || 'day', t.getAttribute('data-code') || ''); break;
       case 'edit-day':
-        if (state.role !== 'head') { toast('التعديل متاح لرئيسة التمريض فقط'); break; }
+        if (state.role !== 'head') { toast('التعديل متاح لإدارة التمريض فقط'); break; }
         closeSheet(); state.adminDay = key; state.view = 'admin'; render(); window.scrollTo(0, 0);
         break;
       case 'pick-day':
@@ -4080,7 +4203,7 @@
       return '<div class="card card-tight" style="margin-bottom:10px;padding:0">' +
         '<button type="button" class="fair-toggle" data-action="fair-toggle">' +
           '<span class="fair-tt">لوحة العدالة</span>' +
-          '<span class="fair-ts">' + MONTH_NAMES[mi.m - 1] + ' · <span class="num">' + rows.length + '</span> ممرضة · أعلى <span class="num">' + hi + '</span> ساعة · أقل <span class="num">' + lo + '</span></span>' +
+          '<span class="fair-ts">' + MONTH_NAMES[mi.m - 1] + ' · <span class="num">' + rows.length + '</span> عضو · أعلى <span class="num">' + hi + '</span> ساعة · أقل <span class="num">' + lo + '</span></span>' +
           '<span class="sb-chev">▸</span>' +
         '</button></div>';
     }
@@ -4098,18 +4221,18 @@
       '<div class="sec-head"><span class="sec-title">لوحة العدالة</span>' +
       '<span class="sec-note">' + MONTH_NAMES[mi.m - 1] + ' ' + mi.y + ' · ومن يناير</span></div>' +
       '<div class="fair-note">مرتّبة بالساعات هذا الشهر · <b>24</b> = نهار وليل في نفس التاريخ تُحسب وردية واحدة · الأعياد الرسمية الثابتة فقط</div>' +
-      '<table class="fair-table"><thead><tr><th>الممرضة</th><th>ساعات</th><th>ليالٍ</th><th>جمع</th><th>أعياد</th><th>24</th><th>من يناير</th></tr></thead>' +
+      '<table class="fair-table"><thead><tr><th>عضو الطاقم</th><th>ساعات</th><th>ليالٍ</th><th>جمع</th><th>أعياد</th><th>24</th><th>من يناير</th></tr></thead>' +
       '<tbody>' + body + '</tbody></table>' +
       (rows.length > 20
         ? '<button type="button" class="btn btn-ghost btn-block" style="margin-top:8px;min-height:36px;font-size:12px" data-action="fair-all">' +
-          (FAIR_ALL ? 'اعرض الأطراف فقط' : 'عرض الكل (' + rows.length + ')') + '</button>'
+          (FAIR_ALL ? 'عرض الأطراف فقط' : 'عرض الكل (' + rows.length + ')') + '</button>'
         : '') +
       supDutyTable(mk) +
       '<button type="button" class="btn btn-ghost btn-block" style="margin-top:6px;min-height:34px;font-size:12px" data-action="fair-toggle">إغلاق</button>' +
       '</div>';
   }
 
-  /* جدول منفصل لشفتات المشرفات: ليس ساعات ولا ليالي، فلا يُخلط في جدول الممرضات */
+  /* جدول منفصل لورديات الإشراف: ليس ساعات ولا ليالي، فلا يُخلط في جدول أعضاء الطاقم */
   function supDutyTable(mk) {
     var mi = monthInfo();
     var sups = (D.SUPERVISORS || []);
@@ -4120,11 +4243,11 @@
         '<td class="num ft-h">' + n + '</td></tr>';
     }).join('');
     return '<div class="sup-duty-sec">' +
-      '<div class="sec-head" style="margin-top:14px"><span class="sec-title" style="font-size:12.5px">شفتات المشرفين</span>' +
+      '<div class="sec-head" style="margin-top:14px"><span class="sec-title" style="font-size:12.5px">ورديات الإشراف</span>' +
       '<span class="sec-note">' + MONTH_NAMES[mi.m - 1] + ' ' + mi.y + '</span></div>' +
-      '<table class="fair-table sup-duty-table"><thead><tr><th>المشرفة</th><th>شفتات</th></tr></thead>' +
+      '<table class="fair-table sup-duty-table"><thead><tr><th>عضو الإشراف</th><th>شفتات</th></tr></thead>' +
       '<tbody>' + body + '</tbody></table>' +
-      '<div class="fair-note" style="margin-top:6px">شفت واحدة تُحسب لكل يوم تكون فيه مشرفة الشفت، نهارياً أو ليلياً</div>' +
+      '<div class="fair-note" style="margin-top:6px">شفت واحدة تُحسب لكل يوم يُسند فيه إشراف الوردية، نهارياً أو ليلياً</div>' +
       '</div>';
   }
 
@@ -4172,6 +4295,7 @@
     $$('.view').forEach(function (v) { v.hidden = true; });
     var view = $('#view-' + state.view);
     if (view) view.hidden = false;
+    document.body.classList.toggle('chat-open', state.view === 'chat');
 
     if (state.view === 'home') renderHome();
     if (state.view === 'calendar') renderCalendar();
@@ -4194,6 +4318,7 @@
       if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
     if (window.__moreActive) window.__moreActive(state.view);
+    if (state.view === 'chat') { watchChatFit(); fitChat(); }
   }
 
   /* ---------- التنبيهات ---------- */
@@ -4356,7 +4481,7 @@
   }
   function pushStatusText() {
     if (!PUSH.appId) return 'غير مفعّلة';
-    if (isIOSDevice() && !isStandaloneApp()) return 'على الآيفون: أضيفي الموقع إلى الشاشة الرئيسية أولاً';
+    if (isIOSDevice() && !isStandaloneApp()) return 'على الآيفون: إضافة الموقع إلى الشاشة الرئيسية أولاً';
     if (!pushSupported()) return 'هذا المتصفح لا يدعم الإشعارات';
     if (Notification.permission === 'granted') return 'مفعّلة على هذا الجهاز';
     if (Notification.permission === 'denied') return 'مرفوضة من إعدادات المتصفح — الجرس يعمل';
@@ -4367,13 +4492,13 @@
     if (isIOSDevice() && !isStandaloneApp()) {
       body = '<p class="small" style="margin:0 0 10px">متصفح سفاري في تبويب عادي لا يستطيع طلب إذن الإشعارات على الآيفون. لتصل الإشعارات:</p>' +
         '<ol class="small" style="margin:0 0 12px;padding-inline-start:18px;line-height:1.9">' +
-          '<li>افتحي الموقع في سفاري.</li>' +
-          '<li>اضغطي زر المشاركة (المربع مع السهم).</li>' +
-          '<li>اختاري «إضافة إلى الشاشة الرئيسية».</li>' +
-          '<li>افتحي «وردياتي» من الأيقونة على الشاشة الرئيسية.</li>' +
-          '<li>من حسابي ← إشعارات الهاتف، اضغطي «تفعيل الإشعارات».</li>' +
+          '<li>فتح الموقع في سفاري.</li>' +
+          '<li>الضغط على زر المشاركة (المربع مع السهم).</li>' +
+          '<li>اختيار «إضافة إلى الشاشة الرئيسية».</li>' +
+          '<li>فتح «وردياتي» من الأيقونة على الشاشة الرئيسية.</li>' +
+          '<li>من حسابي ← إشعارات الهاتف، اختيار «تفعيل الإشعارات».</li>' +
         '</ol>' +
-        '<div class="small muted">يحتاج iOS 16.4 أو أحدث. وإلى أن تفعّليها، الجرس في الأعلى يعرض كل الإشعارات داخل التطبيق.</div>';
+        '<div class="small muted">يحتاج iOS 16.4 أو أحدث. وإلى أن يُفعَّل الإذن، الجرس في الأعلى يعرض كل الإشعارات داخل التطبيق.</div>';
     } else if (!pushSupported()) {
       body = '<p class="small muted" style="margin:0">هذا المتصفح لا يدعم الإشعارات. الجرس في الأعلى يعرض كل الإشعارات داخل التطبيق.</p>';
     } else if (Notification.permission === 'denied') {
@@ -4381,7 +4506,7 @@
     } else if (Notification.permission === 'granted') {
       body = '<p class="small muted" style="margin:0">الإشعارات مفعّلة على هذا الجهاز.</p>';
     } else {
-      body = '<p class="small" style="margin:0 0 12px">لتصل الإشعارات إلى هذا الجهاز حتى والتطبيق مغلق، اضغطي الزر ثم اسمحي بالإشعارات.</p>' +
+      body = '<p class="small" style="margin:0 0 12px">لتصل الإشعارات إلى هذا الجهاز حتى والتطبيق مغلق، يُضغط الزر ثم يُسمح بالإشعارات.</p>' +
         '<button type="button" class="btn btn-primary btn-block" data-action="push-enable">تفعيل الإشعارات</button>';
     }
     openSheet(sheetHead('إشعارات الهاتف', pushStatusText()) + body);
@@ -4430,8 +4555,9 @@
 
   function openIcsSheet() {
     var count = myShiftsForExport().length;
-    openSheet(sheetHead('تقويم هاتفي', count ? (count + ' وردية في هذا الشهر والقادم') : 'لا ورديات في هذا الشهر والقادم') +
-      '<p class="small muted" style="margin:0 0 10px">ملف واحد يُضاف إلى تقويم هاتفك ويُنبّهك قبل كل وردية. عند تغيير أي وردية نزّلي الملف مرة أخرى، وسيُحدّث نفس الورديات بدل أن يكرّرها.</p>' +
+    openSheet(sheetHead('تنبيه الورديات على تقويم هاتفك', count ? (count + ' وردية في هذا الشهر والقادم') : 'لا ورديات في هذا الشهر والقادم') +
+      '<p class="small" style="margin:0 0 10px">بنضيف وردياتك لتقويم الموبايل مرة واحدة، والتنبيه يوصلك قبل كل وردية بالوقت اللي تختاره تحت. ده التنبيه المضمون — بيشتغل من غير نت ومن غير ما التطبيق يكون مفتوح.</p>' +
+      '<p class="small muted" style="margin:0 0 10px">لو اتغيرت أي وردية، نزّل الملف تاني: بيحدّث نفس الورديات بدل ما يكرّرها.</p>' +
       '<label class="gate-lbl">وقت التنبيه قبل الوردية</label>' +
       '<select class="gate-in" id="icsLead">' +
         '<option value="1">ساعة واحدة</option>' +
@@ -4489,7 +4615,7 @@
   }
   function myWishText() {
     var list = myMonthWish();
-    if (!list.length) return 'لم تحددي بعد';
+    if (!list.length) return 'لا رغبات محددة';
     var parts = list.slice(0, 4).map(function (w) { return fmtShort(w.dateKey) + ' ' + wishShort(w.type); });
     return list.length + (list.length === 1 ? ' رغبة · ' : ' رغبات · ') +
       parts.join('، ') + (list.length > 4 ? ' …' : '');
@@ -4511,20 +4637,20 @@
     return DOW[d.getDay()] + ' ' + d.getDate() + ' ' + MONTH_NAMES[d.getMonth()];
   }
   function chatRoleBadge(role) {
-    if (role === 'head') return '<span class="msg-badge">رئيسة التمريض</span>';
-    if (role === 'supervisor') return '<span class="msg-badge">مشرفة</span>';
+    if (role === 'head') return '<span class="msg-badge">إدارة التمريض</span>';
+    if (role === 'supervisor') return '<span class="msg-badge">إشراف</span>';
     return '';
   }
   function chatCanDelete(m) {
-    return state.role === 'head' || state.role === 'supervisor' || m.uid === state.uid;
+    return state.role === 'head' || state.role === 'supervisor';
   }
 
-  var SEND_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H5"/><path d="M11 6l-6 6 6 6"/></svg>';
+  var SEND_ICON = '<svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M21.4 3.1 3 10.4c-.9.35-.9 1.6 0 1.95l6.55 2.55 2.55 6.55c.35.9 1.6.9 1.95 0L21.4 3.1Z"/></svg>';
 
   function roleLabelOf(n) {
     if (!n) return '';
-    if (n.role === 'head') return 'رئيسة التمريض';
-    if (n.role === 'supervisor') return 'مشرفة';
+    if (n.role === 'head') return 'إدارة التمريض';
+    if (n.role === 'supervisor') return 'إشراف';
     return n.job || 'تمريض';
   }
   function dmConvId(a, b) { return [String(a), String(b)].sort().join('__'); }
@@ -4549,7 +4675,7 @@
 
   function composerHTML(prefix) {
     return '<form class="chat-compose" id="' + prefix + 'Form">' +
-      '<textarea id="' + prefix + 'Text" rows="1" maxlength="1000" placeholder="اكتبي رسالة…" aria-label="رسالة"></textarea>' +
+      '<textarea id="' + prefix + 'Text" rows="1" maxlength="1000" placeholder="كتابة رسالة…" aria-label="رسالة" enterkeyhint="send" autocomplete="off" autocorrect="off"></textarea>' +
       '<button class="chat-send" type="submit" id="' + prefix + 'Send" aria-label="إرسال">' + SEND_ICON + '</button>' +
       '</form>';
   }
@@ -4560,11 +4686,61 @@
     form.addEventListener('submit', function (ev) { ev.preventDefault(); send(); });
     ta.addEventListener('input', function () {
       this.style.height = 'auto';
-      this.style.height = Math.min(120, this.scrollHeight) + 'px';
+      this.style.height = Math.min(104, this.scrollHeight) + 'px';
     });
     ta.addEventListener('keydown', function (ev) {
       if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); send(); }
     });
+  }
+
+  function wireMsgReveal(list) {
+    if (!list || list.__revealWired) return;
+    list.__revealWired = true;
+    list.addEventListener('click', function (ev) {
+      var t = ev.target;
+      var txt = (t && t.closest) ? t.closest('.msg-text') : null;
+      if (!txt) return;
+      var row = txt.closest('.msg');
+      if (!row || !row.querySelector('.msg-del')) return;
+      var wasOpen = row.classList.contains('reveal');
+      list.querySelectorAll('.msg.reveal').forEach(function (r) { r.classList.remove('reveal'); });
+      if (!wasOpen) row.classList.add('reveal');
+    });
+  }
+
+  function chatEmptyHTML(title, hint) {
+    return '<div class="chat-empty"><div class="ce-ico">' +
+      '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 11.7c0 3.9-3.8 7-8.4 7-1 0-1.9-.1-2.8-.4L4.2 20l1.1-3.4c-.9-1.3-1.4-2.9-1.4-4.6 0-3.9 3.8-7 8.4-7s8.3 3.1 8.3 6.7Z"/></svg>' +
+      '</div><b>' + esc(title) + '</b><p>' + esc(hint) + '</p></div>';
+  }
+
+  /* الارتفاع الحقيقي المتاح: رأس + شريط تبويب + لوحة المفاتيح إن كانت مفتوحة.
+     visualViewport هو المصدر الصحيح على iOS، لا 100dvh. */
+  function fitChat() {
+    var v = $('#view-chat');
+    if (!v || v.hidden) return;
+    var vv = window.visualViewport;
+    var vh = (vv && vv.height) ? vv.height : window.innerHeight;
+    var hdr = document.querySelector('.app-header');
+    var tab = document.querySelector('.tabbar');
+    var top = hdr ? hdr.getBoundingClientRect().bottom + 12 : 12;
+    var gap = 12;
+    if (tab) {
+      var tb = tab.getBoundingClientRect();
+      if (tb.height) gap = Math.max(10, Math.round(vh - tb.top) + 6);
+    }
+    v.style.height = Math.max(220, Math.round(vh - top - gap)) + 'px';
+  }
+  function watchChatFit() {
+    if (window.__chatFitBound) return;
+    window.__chatFitBound = true;
+    var run = function () { fitChat(); };
+    window.addEventListener('resize', run);
+    window.addEventListener('orientationchange', function () { setTimeout(run, 260); });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', run);
+      window.visualViewport.addEventListener('scroll', run);
+    }
   }
 
   function renderChat() {
@@ -4584,15 +4760,18 @@
         '<div class="card card-tight chat-head">' +
           '<div class="chat-bar"><h2>المحادثة</h2><span class="small muted num" id="chatCount"></span></div>' +
           chatSwitchHTML('group') +
-          '<div class="small muted" style="margin-top:6px">مساحة القسم للتبديلات والأسئلة بين الزملاء.</div>' +
+          '<div class="small muted" style="margin-top:6px">مساحة القسم للتبديلات والأسئلة بين الفريق.</div>' +
         '</div>' +
         '<div class="chat-list" id="chatList"></div>' +
         composerHTML('chat') +
       '</div>';
       wireComposer('chat', sendChat);
+      wireMsgReveal($('#chatList'));
       $('#chatList').addEventListener('scroll', function () {
         if (this.scrollTop < 40) loadOlderChat();
       });
+      fitChat();
+      (function (l) { if (l) requestAnimationFrame(function () { l.scrollTop = l.scrollHeight; }); })($('#chatList'));
       return;
     }
     if (mode === 'dm') {
@@ -4613,7 +4792,7 @@
       '<div class="card card-tight chat-head">' +
         '<div class="chat-bar">' +
           '<button type="button" class="btn btn-ghost" style="min-height:34px;padding:0 12px;font-size:12px" data-action="dm-back">‹ رجوع</button>' +
-          '<span class="small muted">🔒 خاصة بينكما فقط</span>' +
+          '<span class="small muted">🔒 خاصة بطرفيها فقط</span>' +
         '</div>' +
         '<div class="thread-head">' + avatarHTML(n.id, 'msg-av') +
           '<div class="msg-body"><div class="acct-name">' + esc(n.name) + '</div>' +
@@ -4624,6 +4803,9 @@
       composerHTML('dm') +
     '</div>';
     wireComposer('dm', sendDm);
+    wireMsgReveal($('#threadList'));
+    fitChat();
+    (function (l) { if (l) requestAnimationFrame(function () { l.scrollTop = l.scrollHeight; }); })($('#threadList'));
   }
 
   function paintThread() {
@@ -4634,29 +4816,32 @@
     });
     var prevH = list.scrollHeight, prevTop = list.scrollTop;
     var nearBottom = prevH - prevTop - list.clientHeight < 90;
-    var html = '', lastDay = '';
+    var html = '', lastDay = '', lastKey = null;
     msgs.forEach(function (m) {
       var day = chatDayLabel(m.createdAt);
       if (day && day !== lastDay) {
         lastDay = day;
+        lastKey = null;
         html += '<div class="day-div"><span>' + esc(day) + '</span></div>';
       }
       var mine = m.uid === state.uid;
-      html += '<div class="msg' + (mine ? ' mine' : '') + '">' +
-        avatarHTML(m.nurseId, 'msg-av') +
+      var key = mine ? '__me' : (m.uid || m.nurseId || m.name || '');
+      var runMid = (key === lastKey);
+      lastKey = key;
+      html += '<div class="msg' + (mine ? ' mine' : '') + (runMid ? ' run-mid' : '') + '">' +
+        (runMid ? '<span class="msg-av-spacer"></span>' : avatarHTML(m.nurseId, 'msg-av')) +
         '<div class="msg-body">' +
-          '<div class="msg-top">' +
-            '<span class="msg-name">' + esc(mine ? 'أنت' : (m.name || 'زميلة')) + '</span>' +
-            '<span class="msg-time num">' + chatTime(m.createdAt) + '</span>' +
-          '</div>' +
-          '<div class="msg-text">' + esc(m.text) + '</div>' +
+          ((mine || runMid) ? '' : '<div class="msg-top"><span class="msg-name">' + esc(m.name || 'عضو') + '</span></div>') +
+          '<div class="msg-text">' + esc(m.text) + '<span class="msg-meta num">' + chatTime(m.createdAt) + '</span></div>' +
         '</div>' +
       '</div>';
     });
-    if (!msgs.length) html = '<div class="empty-state">لا رسائل بعد — اكتبي أول رسالة.</div>';
+    if (!msgs.length) html = chatEmptyHTML('لا رسائل بعد', 'اكتب أول رسالة لبدء المحادثة.');
     list.innerHTML = html;
-    if (nearBottom) list.scrollTop = list.scrollHeight;
-    else list.scrollTop = prevTop + (list.scrollHeight - prevH);
+    if (nearBottom) {
+      list.scrollTop = list.scrollHeight;
+      requestAnimationFrame(function () { list.scrollTop = list.scrollHeight; });
+    } else list.scrollTop = prevTop + (list.scrollHeight - prevH);
   }
 
   function paintDmList() {
@@ -4664,7 +4849,7 @@
     if (!host) return;
     var list = state.dms || [];
     if (!list.length) {
-      host.innerHTML = '<div class="empty-state">لا توجد محادثات خاصة بعد. اضغطي «رسالة جديدة» لبدء واحدة.</div>';
+      host.innerHTML = '<div class="empty-state">لا توجد محادثات خاصة بعد. الضغط على «رسالة جديدة» لبدء واحدة.</div>';
       return;
     }
     host.innerHTML = list.map(function (c) {
@@ -4841,8 +5026,8 @@
           '</button>';
       }).join('');
     }
-    openSheet(sheetHead('رسالة خاصة', 'اختاري زميلة لبدء محادثة خاصة') +
-      '<input class="gate-in" id="dmPickQ" type="text" placeholder="ابحثي بالاسم أو الكود" style="margin-bottom:10px">' +
+    openSheet(sheetHead('رسالة خاصة', 'اختيار عضو لبدء محادثة خاصة') +
+      '<input class="gate-in" id="dmPickQ" type="text" placeholder="بحث بالاسم أو الكود" style="margin-bottom:10px">' +
       '<div id="dmPickList">' + rows() + '</div>');
     var inp = $('#dmPickQ');
     if (inp) inp.addEventListener('input', function () {
@@ -4864,28 +5049,29 @@
     if (msgs.length >= state.chatLimit) {
       html += '<button type="button" class="chat-more" data-action="chat-older">تحميل رسائل أقدم</button>';
     }
-    var lastDay = '';
+    var lastDay = '', lastKey = null;
     msgs.forEach(function (m) {
       var day = chatDayLabel(m.createdAt);
       if (day && day !== lastDay) {
         lastDay = day;
+        lastKey = null;
         html += '<div class="day-div"><span>' + esc(day) + '</span></div>';
       }
       var mine = m.uid === state.uid;
-      html += '<div class="msg' + (mine ? ' mine' : '') + '">' +
-        avatarHTML(m.nurseId, 'msg-av') +
+      var key = mine ? '__me' : (m.uid || m.nurseId || m.name || '');
+      var runMid = (key === lastKey);
+      lastKey = key;
+      html += '<div class="msg' + (mine ? ' mine' : '') + (runMid ? ' run-mid' : '') + '">' +
+        (runMid ? '<span class="msg-av-spacer"></span>' : avatarHTML(m.nurseId, 'msg-av')) +
         '<div class="msg-body">' +
-          '<div class="msg-top">' +
-            '<span class="msg-name">' + esc(mine ? 'أنت' : (m.name || 'زميلة')) + '</span>' +
-            chatRoleBadge(m.role) +
-            '<span class="msg-time num">' + chatTime(m.createdAt) + '</span>' +
+          ((mine || runMid) ? '' : '<div class="msg-top"><span class="msg-name">' + esc(m.name || 'عضو') + '</span>' + chatRoleBadge(m.role) + '</div>') +
+          '<div class="msg-text">' + esc(m.text) + '<span class="msg-meta num">' + chatTime(m.createdAt) + '</span>' +
             (chatCanDelete(m) ? '<button type="button" class="msg-del" data-action="chat-del" data-id="' + m.id + '" aria-label="حذف الرسالة">✕</button>' : '') +
           '</div>' +
-          '<div class="msg-text">' + esc(m.text) + '</div>' +
         '</div>' +
       '</div>';
     });
-    if (!msgs.length) html = '<div class="empty-state">لا توجد رسائل بعد. اكتبي أول رسالة لأهل القسم.</div>';
+    if (!msgs.length) html = chatEmptyHTML('لا توجد رسائل بعد', 'اكتب أول رسالة لأهل القسم.');
     list.innerHTML = html;
     var cc = $('#chatCount');
     if (cc) cc.textContent = msgs.length ? (msgs.length + ' رسالة') : '';
@@ -4918,7 +5104,7 @@
     }).catch(function (e) {
       if (window.console) console.error(e);
       if (btn) btn.disabled = false;
-      toast('تعذّر إرسال الرسالة — تحقّقي من الاتصال');
+      toast('تعذّر إرسال الرسالة — يُرجى التحقق من الاتصال');
     });
   }
 
@@ -4939,7 +5125,7 @@
     }).catch(function (e) {
       if (window.console) console.error(e);
       closeSheet();
-      toast('الحذف لرئيسة التمريض والمشرفات فقط');
+      toast('الحذف لإدارة التمريض وفريق الإشراف فقط');
     });
   }
 
@@ -5026,7 +5212,7 @@
         '</div>' +
         '<div id="penStats" class="pen-stats"></div>' +
         (reviewer ? '<div class="pen-filters">' +
-          '<input class="f-in" id="penQ" type="search" placeholder="ابحثي باسم الممرضة أو الكود" value="' + esc(state.penQ || '') + '">' +
+          '<input class="f-in" id="penQ" type="search" placeholder="بحث بالاسم أو الكود" value="' + esc(state.penQ || '') + '">' +
           '<input class="f-in" id="penMonth" type="month" value="' + esc(state.penMonth || '') + '">' +
         '</div>' : '') +
         '</div>' +
@@ -5098,7 +5284,7 @@
   }
 
   function openPenSheet(id, nurseId) {
-    if (!penIsReviewer()) { toast('تسجيل الجزاء للمشرفات ورئيسة التمريض'); return; }
+    if (!penIsReviewer()) { toast('تسجيل الجزاء لفريق الإشراف وإدارة التمريض'); return; }
     var p = id ? (state.penalties || []).filter(function (x) { return x.id === id; })[0] : null;
     state.penDraft = p
       ? { id: p.id, nurseId: p.nurseId, type: p.type, dateKey: p.dateKey, reason: p.reason || '', days: p.days || '', amount: p.amount || '' }
@@ -5116,7 +5302,7 @@
     }).join('');
     openSheet(sheetHead(d.id ? 'تعديل جزاء' : 'تسجيل جزاء',
         d.id ? 'يُحفظ التعديل في سجل التدقيق' : 'يُسجَّل اسمك ووقت التسجيل') +
-      '<label class="gate-lbl">الممرضة</label>' +
+      '<label class="gate-lbl">عضو الطاقم</label>' +
       '<select class="gate-in" id="penNurse"' + (d.id ? ' disabled' : '') + '>' + opts + '</select>' +
       '<label class="gate-lbl">النوع</label>' +
       '<div class="wish-opts">' + ['note', 'warning', 'deduction'].map(function (t) {
@@ -5156,16 +5342,16 @@
     var daysEl = $('#penDays'), amtEl = $('#penAmount');
     var days = daysEl && daysEl.value !== '' ? Number(daysEl.value) : null;
     var amount = amtEl && amtEl.value !== '' ? Number(amtEl.value) : null;
-    if (!nurseId) { penErr('اختاري الممرضة'); return; }
-    if (reason.length < 3) { penErr('اكتبي سبب الجزاء'); return; }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) { penErr('اختاري التاريخ'); return; }
+    if (!nurseId) { penErr('يُرجى اختيار عضو الطاقم'); return; }
+    if (reason.length < 3) { penErr('يُرجى كتابة سبب الجزاء'); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) { penErr('يُرجى اختيار التاريخ'); return; }
     var me = nurseById(state.me);
     var btn = $('[data-action="pen-save"]');
     if (btn) { btn.disabled = true; btn.textContent = 'جارٍ الحفظ…'; }
     var failed = function (e) {
       if (window.console) console.error(e);
       if (btn) { btn.disabled = false; btn.textContent = d.id ? 'حفظ التعديل' : 'تسجيل الجزاء'; }
-      penErr('تعذّر الحفظ — حاولي مرة أخرى');
+      penErr('تعذّر الحفظ — يُرجى إعادة المحاولة');
     };
     var hist = firebase.firestore.FieldValue.arrayUnion({
       at: new Date().toISOString(), by: state.uid, byName: me.name || '', action: d.id ? 'تعديل' : 'تسجيل'
@@ -5282,8 +5468,8 @@
     $('#passPanel').hidden = false;
     $('#passCancel').hidden = !!isFirst;
     $('#passHint').textContent = isFirst
-      ? 'أول مرة تدخلين فيها: كلمة المرور التي استلمتها مؤقتة، اختاري كلمة مرور خاصة بك الآن لتكمّلي.'
-      : 'اختاري كلمة مرور جديدة لحسابك.';
+      ? 'أول دخول: كلمة المرور المستلمة مؤقتة، ويجب اختيار كلمة مرور خاصة الآن للمتابعة.'
+      : 'اختيار كلمة مرور جديدة للحساب.';
     $('#newPass').value = '';
     $('#newPass2').value = '';
     passErr('');
@@ -5308,7 +5494,7 @@
     if (p1.length < 8) { passErr('كلمة المرور يجب أن تكون 8 أحرف على الأقل'); return; }
     if (p1 !== p2) { passErr('كلمتا المرور غير متطابقتين'); return; }
     var u = auth.currentUser;
-    if (!u) { passErr('انتهت الجلسة. سجّلي الدخول من جديد.'); return; }
+    if (!u) { passErr('انتهت الجلسة. يُرجى تسجيل الدخول من جديد.'); return; }
     var btn = $('#passBtn');
     btn.disabled = true;
     btn.textContent = 'جارٍ الحفظ…';
@@ -5327,23 +5513,82 @@
     }).catch(function (e) {
       btn.disabled = false;
       btn.textContent = 'حفظ كلمة المرور';
-      var msg = 'تعذّر تغيير كلمة المرور. حاولي مرة أخرى.';
-      if (e && e.code === 'auth/weak-password') msg = 'كلمة المرور ضعيفة. استخدمي 8 أحرف أو أكثر.';
-      else if (e && e.code === 'auth/requires-recent-login') msg = 'انتهت صلاحية الجلسة. سجّلي الدخول من جديد ثم أعيدي المحاولة.';
+      var msg = 'تعذّر تغيير كلمة المرور. يُرجى إعادة المحاولة.';
+      if (e && e.code === 'auth/weak-password') msg = 'كلمة المرور ضعيفة. استخدام 8 أحرف أو أكثر.';
+      else if (e && e.code === 'auth/requires-recent-login') msg = 'انتهت صلاحية الجلسة. يُرجى تسجيل الدخول من جديد ثم إعادة المحاولة.';
       passErr(msg);
     });
   });
 
   $('#passCancel').addEventListener('click', closePassPanel);
 
+  /* التثبيت على الشاشة الرئيسية */
+  var installEvt = null, installBarDone = false;
+  function isStandalone() {
+    try {
+      return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+    } catch (e) { return false; }
+  }
+  function installOff() { try { return localStorage.getItem('wd_install_off') === '1'; } catch (e) { return false; } }
+  function hideInstallBar(save) {
+    var el = $('#installBar');
+    if (el && el.parentNode) el.parentNode.removeChild(el);
+    if (save) { try { localStorage.setItem('wd_install_off', '1'); } catch (e) { } }
+  }
+  function showInstallBar() {
+    if (installBarDone || isStandalone() || installOff() || $('#installBar')) return;
+    if (!state.role) return;
+    var ios = /iPad|iPhone|iPod/.test(navigator.userAgent || '');
+    var txt = installEvt
+      ? 'ثبّت «عندنا شفت» على شاشتك الرئيسية عشان تفتحها بضغطة.'
+      : (ios ? 'للتثبيت من سفاري: زر المشاركة ← «إضافة إلى الشاشة الرئيسية».'
+             : 'للتثبيت: قائمة المتصفح ← «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».');
+    var el = document.createElement('div');
+    el.className = 'install-bar';
+    el.id = 'installBar';
+    el.innerHTML = '<div class="ib-txt">' + txt + '</div>' +
+      (installEvt ? '<button type="button" class="ib-btn" id="ibGo">تثبيت</button>' : '') +
+      '<button type="button" class="ib-x" id="ibX" aria-label="إغلاق">✕</button>';
+    document.body.appendChild(el);
+    var go = $('#ibGo');
+    if (go) go.addEventListener('click', function () {
+      var ev = installEvt; installEvt = null;
+      hideInstallBar(false);
+      if (ev && ev.prompt) { try { ev.prompt(); } catch (err) { } }
+    });
+    var x = $('#ibX');
+    if (x) x.addEventListener('click', function () { hideInstallBar(true); });
+    installBarDone = true;
+  }
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    installEvt = e;
+    showInstallBar();
+  });
+  window.addEventListener('appinstalled', function () { hideInstallBar(true); });
+
+  /* لون شريط الحالة يتبع سمة التطبيق الفعلية (فاتح/داكن) لا سمة النظام */
+  function syncThemeColor() {
+    var dark = document.documentElement.getAttribute('data-theme') !== 'light';
+    var c = dark ? '#0b1428' : '#f2f6fd';
+    var ms = document.querySelectorAll('meta[name="theme-color"]');
+    for (var i = 0; i < ms.length; i++) ms[i].setAttribute('content', c);
+  }
+  syncThemeColor();
+  (function () {
+    var _st = window.__setTheme;
+    if (_st) window.__setTheme = function (v) { _st(v); syncThemeColor(); };
+  })();
+
   function showApp() {
     $('#gate').hidden = true;
     $('#appHeader').hidden = false;
     $('#main').hidden = false;
     $('#appNav').hidden = false;
+    setTimeout(showInstallBar, 4000);
   }
 
-  /* الكود قد يكون قد غُيّر من شاشة الزملاء، فنقرأ الجدول أولاً */
+  /* الكود قد يكون قد غُيّر من شاشة الفريق، فنقرأ الجدول أولاً */
   /* الكود متسامح: يقبل n001 و N001 و n1 و 1، ويزيل المسافات والرموز، ويحوّل الأرقام العربية */
   function normalizeCode(raw) {
     var s = String(raw || '').trim().toLowerCase();
@@ -5383,26 +5628,26 @@
   /* ---------- بوابة الدخول: تحية متغيرة وعلامة تتبع الوقت ---------- */
   var GREET = {
     morning: [
-      'صباح الفل، يومك يبقى تمام',
-      'صباح الخير، نورت الشفت',
-      'صباحك سكر، الشفت مستنيك',
-      'صباح الورد، ربنا يسهّلك'
+      'صباح الفل — يوم تمام',
+      'صباح الخير — الشفت منوّر',
+      'صباح السكر — الشفت في الانتظار',
+      'صباح الورد — ربنا يسهّل'
     ],
     noon: [
-      'نهارك سعيد، يا رب يوم هادي',
-      'إزيك؟ الشفت على أحسن حال',
-      'نهارك فل، خد نفسك وابدأ',
-      'يومك يبقى خفيف إن شاء الله'
+      'نهار سعيد — يا رب يوم هادي',
+      'أهلاً — الشفت على أحسن حال',
+      'نهار فل — نفس عميق قبل البداية',
+      'يوم خفيف إن شاء الله'
     ],
     evening: [
-      'مساء الخير، تعبك مردود',
-      'مساء الفل، خلصنا يوم ورا يوم',
-      'مساء الورد، الشفت بقى أهو',
-      'مساء الهنا، ربنا يعينك'
+      'مساء الخير — التعب مردود',
+      'مساء الفل — يوم ورا يوم',
+      'مساء الورد — الشفت بقى أهو',
+      'مساء الهنا — ربنا يعين'
     ],
     night: [
-      'سهرة طيبة، ربنا معاك',
-      'لسه صاحي؟ الشفت بيحبك',
+      'سهرة طيبة — ربنا مع الجميع',
+      'سهرة طويلة — خير إن شاء الله',
       'بالليل كده الدنيا هادية، يلا بينا',
       'سهرة خفيفة إن شاء الله'
     ]
@@ -5547,10 +5792,10 @@
     }).catch(function (e) {
       btn.disabled = false;
       btn.textContent = 'دخول';
-      var msg = 'كود أو كلمة مرور غير صحيحة. تأكدي من الكود أولاً، وإن لم تكوني متأكدة راجعيه مع المشرفة.';
-      if (e && e.code === 'auth/too-many-requests') msg = 'محاولات كثيرة. انتظري قليلاً ثم أعيدي المحاولة.';
+      var msg = 'كود أو كلمة مرور غير صحيحة. يُرجى التحقق من الكود أولاً، وإن لم يكن واضحاً فمراجعته مع الإشراف.';
+      if (e && e.code === 'auth/too-many-requests') msg = 'محاولات كثيرة. الانتظار قليلاً ثم إعادة المحاولة.';
       else if (e && e.code === 'auth/network-request-failed') msg = 'لا يوجد اتصال بالإنترنت.';
-      else if (e && e.code === 'auth/user-not-found') msg = 'هذا الكود غير مسجّل. راجعي رئيسة التمريض.';
+      else if (e && e.code === 'auth/user-not-found') msg = 'هذا الكود غير مسجّل. يُرجى مراجعة إدارة التمريض.';
       gateMsg(msg);
     });
   });
@@ -5569,7 +5814,7 @@
       });
       list.sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
       sups.sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
-      if (!head) head = { id: 'head', name: 'رئيسة التمريض', job: 'رئيسة التمريض', role: 'head' };
+      if (!head) head = { id: 'head', name: 'إدارة التمريض', job: 'إدارة التمريض', role: 'head' };
       D.setStaff(head, list, sups);
       state.staff = list;
       state.supervisors = sups;
@@ -5578,7 +5823,7 @@
 
     /* نافذة الورديات: 12 شهراً للخلف و6 للأمام فقط.
        بلا حدّ كان كل جهاز يقرأ كل يوم مكتوب في القاعدة عند كل فتح،
-       وهذا يستهلك حصة Firestore المجانية مع أول مئة ممرضة. */
+       وهذا يستهلك حصة Firestore المجانية مع أول مئة عضو. */
     var win = dayWindow();
     db.collection(DAYS)
       .where(firebase.firestore.FieldPath.documentId(), '>=', win.from)
@@ -5600,13 +5845,17 @@
         if (!state.daysFromCache) {
           /* لقطة حيّة: الختم يزول فوراً */
           state.liveSeen = true;
+          try { localStorage.setItem('wd_last_live', String(Date.now())); } catch (e) { }
           state.daysCachedAt = null;
           if (state.stampTimer) { clearTimeout(state.stampTimer); state.stampTimer = null; }
         } else {
-          state.daysCachedAt = state.daysCachedAt || Date.now();
+          state.daysCachedAt = state.daysCachedAt || (function () {
+            try { var v = parseInt(localStorage.getItem('wd_last_live') || '0', 10); return v || Date.now(); }
+            catch (e) { return Date.now(); }
+          })();
           /* لا نُطلق الإنذار قبل أن نتأكد: اللقطة الأولى من الكاش دائماً، والحيّة تليها */
           /* الختم يظهر عند الانقطاع فقط. البيانات من الكاش مع اتصال قائم
-             يزامنها Firestore خلال لحظات، فلا نُفزع الممرضة بإنذار كاذب. */
+             يزامنها Firestore خلال لحظات، فلا نُفزع عضو الطاقم بإنذار كاذب. */
           var online = (typeof navigator === 'undefined' || navigator.onLine !== false);
           if (state.stampTimer) { clearTimeout(state.stampTimer); state.stampTimer = null; }
           if (online) { var el0 = document.getElementById('cacheStamp'); if (el0) el0.remove(); }
@@ -5729,14 +5978,14 @@
       if (window.console) console.error(e);
       if (e && e.message === 'no-profile') {
         auth.signOut();
-        gateMsg('هذا الحساب غير مرتبط بممرضة في القسم. راجعي رئيسة التمريض.');
+        gateMsg('هذا الحساب غير مرتبط بعضو في القسم. يُرجى مراجعة إدارة التمريض.');
         return;
       }
       if (attempt < 3) {
         setTimeout(function () { startApp(user, attempt + 1); }, 400 * (attempt + 1));
         return;
       }
-      gateMsg('تعذّر تحميل بيانات الحساب. تحقّقي من الاتصال وأعيدي فتح التطبيق.');
+      gateMsg('تعذّر تحميل بيانات الحساب. يُرجى التحقق من الاتصال وإعادة فتح التطبيق.');
     });
   }
 

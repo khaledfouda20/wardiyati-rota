@@ -9,8 +9,13 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="robots" content="noindex,nofollow">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon-180.png">
+<link rel="icon" href="favicon-32.png" sizes="32x32">
+<meta name="apple-mobile-web-app-title" content="عندنا شفت">
+
 <title>عندنا شفت – قسم التمريض</title>
-<link rel="stylesheet" href="styles.css?v=124">
+<link rel="stylesheet" href="styles.css?v=150">
 </head>
 <body>
 
@@ -82,30 +87,30 @@
     <div class="gate-unit">قسم التمريض</div>
     <h1 class="gate-title">عندنا شفت</h1>
     <p class="gate-hello" id="gateHello"></p>
-    <p class="gate-hint">ادخلي بكود الدخول وكلمة المرور اللذين استلمتهما من إدارة القسم.</p>
+    <p class="gate-hint">تسجيل الدخول بكود الدخول وكلمة المرور المستلمين من إدارة القسم.</p>
     <div id="loginPanel">
     <form id="loginForm" novalidate>
       <div class="gate-field">
-        <input class="gate-in num" id="loginCode" type="text" inputmode="latin" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="كود الممرضة" aria-label="كود الممرضة" required>
+        <input class="gate-in num" id="loginCode" type="text" inputmode="latin" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="كود الدخول" aria-label="كود الدخول" required>
         <span class="gate-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.2" r="3.6"/><path d="M5.2 20c0-3.3 3-5.6 6.8-5.6s6.8 2.3 6.8 5.6"/></svg></span>
       </div>
       <div class="gate-field">
         <input class="gate-in" id="loginPass" type="password" autocomplete="current-password" placeholder="كلمة المرور" aria-label="كلمة المرور" required>
         <span class="gate-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4.6" y="10.4" width="14.8" height="9.6" rx="3"/><path d="M8.2 10.4V8a3.8 3.8 0 0 1 7.6 0v2.4"/><circle cx="12" cy="15.2" r="1.1"/></svg></span>
       </div>
-      <label class="keep-row"><input type="checkbox" id="keepLogin" checked><span>ابقني متصل على هذا الجهاز</span></label>
+      <label class="keep-row"><input type="checkbox" id="keepLogin" checked><span>البقاء متصلاً على هذا الجهاز</span></label>
       <button class="btn btn-primary btn-block gate-btn" type="submit" id="loginBtn">دخول</button>
       <div class="gate-err" id="loginErr" hidden></div>
     </form>
     </div>
 
     <div id="passPanel" hidden>
-      <p class="gate-hint" id="passHint">اختاري كلمة مرور جديدة لحسابك.</p>
+      <p class="gate-hint" id="passHint">اختيار كلمة مرور جديدة للحساب.</p>
       <form id="passForm" novalidate>
         <label class="gate-lbl" for="newPass">كلمة المرور الجديدة</label>
         <input class="gate-in" id="newPass" type="password" autocomplete="new-password" placeholder="8 أحرف على الأقل" required>
         <label class="gate-lbl" for="newPass2">تأكيد كلمة المرور</label>
-        <input class="gate-in" id="newPass2" type="password" autocomplete="new-password" placeholder="أعيدي كتابتها" required>
+        <input class="gate-in" id="newPass2" type="password" autocomplete="new-password" placeholder="إعادة كتابتها" required>
         <button class="btn btn-primary btn-block gate-btn" type="submit" id="passBtn">حفظ كلمة المرور</button>
         <button class="btn btn-ghost btn-block" type="button" id="passCancel" style="margin-top:8px" hidden>إلغاء</button>
         <div class="gate-err" id="passErr" hidden></div>
@@ -160,7 +165,7 @@
   <section class="view" id="view-chat" aria-label="محادثة القسم" hidden></section>
   <section class="view" id="view-pen" aria-label="الجزاءات" hidden></section>
   <section class="view" id="view-dept" aria-label="توزيع القسم" hidden></section>
-  <section class="view" id="view-staff" aria-label="الزملاء" hidden></section>
+  <section class="view" id="view-staff" aria-label="الفريق" hidden></section>
   <section class="view" id="view-admin" aria-label="إدارة التوزيع" hidden></section>
   <section class="view" id="view-swap" aria-label="طلبات التبديل" hidden></section>
 </main>
@@ -206,8 +211,15 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="data.js?v=22"></script>
-<script>window.PUSH_APP_ID="0f078c00-ae9e-40f1-99de-e39220d0ae2f";</script>
-  <script src="app.js?v=129"></script>
+<script src="data.js?v=23"></script>
+<script>window.PUSH_APP_ID="";</script>
+  <script src="app.js?v=152"></script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () { });
+  });
+}
+</script>
 </body>
 </html>

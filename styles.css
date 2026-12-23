@@ -3321,3 +3321,920 @@ html[data-theme="light"] body #bgfx::after{opacity:0 !important}
 html[data-theme="light"] body #bgfx .orb{display:none !important}
 html[data-theme="light"] body #view-home .dcard.t-ok .dc-num{color:#0f766e !important}
 html[data-theme="light"] body #view-home .dcard.t-warn .dc-num{color:#b45309 !important}
+
+/* =========================================================================
+   Surface v3 — زجاج هادئ (بدل مشهد الليكويد جلاس)
+   خلفية واحدة بلا صورة، طبقة زجاج واحدة، وحافة علوية مضيئة وسفلية داكنة.
+   لا يغيّر أي بنية أو سلوك: نفس العناصر ونفس المقاسات الوظيفية.
+   ========================================================================= */
+
+/* ---------- 1) الخلفية: لون واحد هادئ بلا صورة ولا كتل ضوئية ---------- */
+:root{
+  --glass:linear-gradient(180deg,rgba(255,255,255,.075),rgba(255,255,255,.04));
+  --glass-line:rgba(255,255,255,.12);
+  --glass-line-soft:rgba(255,255,255,.075);
+  --edge-top:rgba(255,255,255,.42);
+  --edge-bot:rgba(0,0,0,.42);
+  --glass-blur:blur(22px) saturate(180%);
+  --shadow-card:0 16px 34px -22px rgba(0,0,0,.72), 0 2px 6px rgba(0,0,0,.22);
+  --page-bg:linear-gradient(180deg,#080b13 0%,#0a0f1c 46%,#060810 100%);
+  --tab-bg:rgba(12,17,30,.72);
+  --sheet-bg:rgba(12,17,30,.92);
+  --hdr-bg:rgba(9,13,24,.66);
+}
+html[data-theme="light"]{
+  --glass:linear-gradient(180deg,rgba(255,255,255,.90),rgba(255,255,255,.70));
+  --glass-line:rgba(255,255,255,.96);
+  --glass-line-soft:rgba(15,23,42,.07);
+  --edge-top:#ffffff;
+  --edge-bot:rgba(15,23,42,.09);
+  --glass-blur:blur(20px) saturate(170%);
+  --shadow-card:0 14px 30px -22px rgba(15,23,42,.45), 0 1px 2px rgba(15,23,42,.06);
+  --page-bg:linear-gradient(180deg,#f7f9fc 0%,#eef2f8 52%,#e7edf5 100%);
+  --tab-bg:rgba(255,255,255,.82);
+  --sheet-bg:rgba(255,255,255,.95);
+  --hdr-bg:rgba(255,255,255,.74);
+}
+body{background:var(--page-bg) !important}
+body::before,body::after{display:none !important}
+#bgfx{
+  background:radial-gradient(130% 80% at 50% -16%, rgba(120,146,255,.10), rgba(120,146,255,0) 62%),
+    linear-gradient(180deg,#080b13 0%,#0a0f1c 46%,#060810 100%) !important;
+}
+html[data-theme="light"] body #bgfx{
+  background:radial-gradient(130% 80% at 50% -16%, rgba(120,146,255,.10), rgba(120,146,255,0) 64%),
+    linear-gradient(180deg,#f7f9fc 0%,#eef2f8 52%,#e7edf5 100%) !important;
+}
+#bgfx::before,#bgfx::after,#bgfx .orb{display:none !important}
+
+/* ---------- 2) المادة: طبقة واحدة، وحافتان ---------- */
+.card,.card-tight,.dcard,.dash-hero,.stat,.shift-block,.wg-card,.nurse-next,
+.dist-table,.month-bar,.gate-card,.dialog,.chat-compose{
+  background:var(--glass) !important;
+  -webkit-backdrop-filter:var(--glass-blur) !important;
+  backdrop-filter:var(--glass-blur) !important;
+  border:0 !important;
+  box-shadow:
+    inset 0 1px 0 var(--edge-top),
+    inset 0 -1px 0 var(--edge-bot),
+    inset 0 -26px 34px -30px rgba(0,0,0,.65),
+    var(--shadow-card) !important;
+}
+html[data-theme="light"] .card,html[data-theme="light"] .card-tight,html[data-theme="light"] .dcard,
+html[data-theme="light"] .dash-hero,html[data-theme="light"] .stat,html[data-theme="light"] .shift-block,
+html[data-theme="light"] .wg-card,html[data-theme="light"] .nurse-next,html[data-theme="light"] .dist-table,
+html[data-theme="light"] .month-bar,html[data-theme="light"] .gate-card,html[data-theme="light"] .dialog,
+html[data-theme="light"] .chat-compose{
+  box-shadow:
+    inset 0 1px 0 var(--edge-top),
+    inset 0 -1px 0 var(--edge-bot),
+    var(--shadow-card) !important;
+}
+/* الانعكاس الأبيض الكبير فوق البطاقات يقتل الزجاج — نستبدله بلمعة علوية رقيقة */
+.card::after,.card-tight::after,.gate-card::after,.dialog::after{display:none !important}
+.card::before,.card-tight::before,.dcard::before,.dash-hero::before,.shift-block::before,.wg-card::before{
+  content:'';position:absolute;inset:0 0 auto;height:1px;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(90deg,rgba(255,255,255,0),var(--edge-top) 22%,var(--edge-top) 78%,rgba(255,255,255,0));
+  opacity:.85;
+}
+/* طبقة واحدة فقط: لا زجاج داخل زجاج */
+.card *,.card-tight *,.dcard *,.dash-hero *,.stat *,.shift-block *,.wg-card *,.nurse-next *,
+.dist-table *,.sheet *,.gate-card *,.dialog *,.chat-compose *{
+  -webkit-backdrop-filter:none !important;
+  backdrop-filter:none !important;
+}
+
+/* ---------- 3) الأشرطة: رأس ثابت وشريط تبويب كبسولة ---------- */
+.app-header{
+  background:var(--hdr-bg) !important;
+  -webkit-backdrop-filter:blur(26px) saturate(180%) !important;
+  backdrop-filter:blur(26px) saturate(180%) !important;
+  border:0 !important;
+  box-shadow:inset 0 -1px 0 rgba(255,255,255,.10), 0 10px 26px -24px rgba(0,0,0,.9) !important;
+}
+html[data-theme="light"] .app-header{
+  box-shadow:inset 0 -1px 0 rgba(15,23,42,.07), 0 8px 22px -22px rgba(15,23,42,.5) !important;
+}
+.tabbar{
+  left:14px !important;right:14px !important;
+  bottom:calc(env(safe-area-inset-bottom) + 10px) !important;
+  border-radius:26px !important;
+  padding:5px !important;
+  background:var(--tab-bg) !important;
+  -webkit-backdrop-filter:blur(24px) saturate(180%) !important;
+  backdrop-filter:blur(24px) saturate(180%) !important;
+  border:0 !important;
+  box-shadow:
+    inset 0 1px 0 var(--edge-top),
+    inset 0 -1px 0 var(--edge-bot),
+    0 16px 32px -18px rgba(0,0,0,.75) !important;
+}
+html[data-theme="light"] .tabbar{
+  box-shadow:inset 0 1px 0 #fff, inset 0 -1px 0 rgba(15,23,42,.07), 0 14px 28px -20px rgba(15,23,42,.45) !important;
+}
+.tabbar .tab{height:46px !important;border-radius:21px !important;font-size:9.5px;gap:2px}
+.tabbar .tab .tab-ico{font-size:16px}
+.tabbar .tab.is-active{
+  background:rgba(255,255,255,.16) !important;color:#f4f8ff !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.40), inset 0 -1px 0 rgba(0,0,0,.28) !important;
+}
+html[data-theme="light"] .tabbar .tab.is-active{
+  background:rgba(255,255,255,.95) !important;color:#0b1220 !important;
+  box-shadow:inset 0 1px 0 #fff, 0 2px 8px -4px rgba(15,23,42,.4) !important;
+}
+.tabbar .tab.is-active .tab-ico{filter:none !important}
+
+/* ---------- 4) الأزرار: كبسولات صغيرة، بلا زجاج فوق زجاج ---------- */
+.btn{
+  min-height:40px;padding:9px 15px;border-radius:999px !important;
+  background:rgba(255,255,255,.09) !important;
+  border:.5px solid var(--glass-line) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.26), 0 6px 14px -12px rgba(0,0,0,.7) !important;
+}
+html[data-theme="light"] .btn{
+  background:rgba(255,255,255,.90) !important;
+  border-color:rgba(15,23,42,.10) !important;
+  box-shadow:inset 0 1px 0 #fff, 0 4px 10px -8px rgba(15,23,42,.35) !important;
+}
+.btn-primary{
+  background:linear-gradient(110deg,#8ea4ff,#50d9c9) !important;
+  color:#0b1a30 !important;border-color:transparent !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.55), 0 10px 20px -14px rgba(80,217,201,.9) !important;
+}
+.btn-ghost{background:rgba(255,255,255,.06) !important}
+html[data-theme="light"] .btn-ghost{background:rgba(15,23,42,.05) !important}
+.bell,.dist-nav,.x-btn,.theme-btn{
+  background:rgba(255,255,255,.08) !important;
+  border:.5px solid var(--glass-line) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.30) !important;
+}
+html[data-theme="light"] .bell,html[data-theme="light"] .dist-nav,html[data-theme="light"] .x-btn,html[data-theme="light"] .theme-btn{
+  background:rgba(255,255,255,.90) !important;border-color:rgba(15,23,42,.10) !important;
+}
+
+/* ---------- 5) الحقول ---------- */
+input,select,textarea,.gate-in,.f-in,input[type="search"]{
+  background:rgba(255,255,255,.055) !important;
+  border:.5px solid var(--glass-line) !important;
+  border-radius:14px !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.10) !important;
+}
+html[data-theme="light"] input,html[data-theme="light"] select,html[data-theme="light"] textarea,
+html[data-theme="light"] .gate-in,html[data-theme="light"] .f-in,html[data-theme="light"] input[type="search"]{
+  background:rgba(255,255,255,.92) !important;border-color:rgba(15,23,42,.10) !important;
+}
+
+/* ---------- 6) الورقة السفلية ---------- */
+.sheet{
+  background:var(--sheet-bg) !important;
+  -webkit-backdrop-filter:blur(26px) saturate(180%) !important;
+  backdrop-filter:blur(26px) saturate(180%) !important;
+  border:0 !important;border-radius:26px 26px 0 0 !important;
+  box-shadow:inset 0 1px 0 var(--edge-top), 0 -18px 44px -18px rgba(0,0,0,.8) !important;
+}
+html[data-theme="light"] .sheet{
+  box-shadow:inset 0 1px 0 #fff, 0 -14px 34px -18px rgba(15,23,42,.35) !important;
+}
+
+/* ---------- 7) شاشة الدخول: خلفية هادئة بدل المشهد المرسوم ---------- */
+.gate{background:var(--page-bg) !important}
+.gate-scene,.gate-scene-toggle{display:none !important}
+.gate-card{
+  background:var(--glass) !important;
+  -webkit-backdrop-filter:var(--glass-blur) !important;
+  backdrop-filter:var(--glass-blur) !important;
+}
+
+/* ---------- 8) خلايا التقويم الدائرية: حافة بدل الظل السميك ---------- */
+.day:not(.shift-block){
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.22), inset 0 -1px 0 rgba(0,0,0,.30) !important;
+}
+html[data-theme="light"] .day:not(.shift-block){
+  box-shadow:inset 0 1px 0 #fff, inset 0 -1px 0 rgba(15,23,42,.08) !important;
+}
+/* Surface v3b — quiet canvas, one glass layer, compact pills */
+html[data-theme] body #bgfx,
+html[data-theme] body #bgfx::before,
+html[data-theme] body #bgfx::after {
+  display: none !important;
+  background: none !important;
+  background-image: none !important;
+}
+
+html[data-theme="dark"],
+html[data-theme="dark"] body {
+  background-color: #0a0c11 !important;
+  background-image: radial-gradient(120% 64% at 50% -14%, #171b24 0%, #0a0c11 62%) !important;
+}
+html[data-theme="light"],
+html[data-theme="light"] body {
+  background-color: #eef0f5 !important;
+  background-image: radial-gradient(120% 64% at 50% -14%, #ffffff 0%, #eef0f5 64%) !important;
+}
+
+html[data-theme="dark"] body {
+  --glass-bg: rgba(255, 255, 255, 0.055);
+  --glass-bg-strong: rgba(255, 255, 255, 0.085);
+  --edge-top: rgba(255, 255, 255, 0.16);
+  --edge-bot: rgba(0, 0, 0, 0.55);
+  --glass-shadow: 0 10px 26px rgba(0, 0, 0, 0.34);
+}
+html[data-theme="light"] body {
+  --glass-bg: rgba(255, 255, 255, 0.62);
+  --glass-bg-strong: rgba(255, 255, 255, 0.78);
+  --edge-top: rgba(255, 255, 255, 0.95);
+  --edge-bot: rgba(15, 23, 42, 0.10);
+  --glass-shadow: 0 10px 24px rgba(15, 23, 42, 0.10);
+}
+
+/* one glass layer, edges give thickness */
+html[data-theme] body .card,
+html[data-theme] body .card-tight,
+html[data-theme] body .stat,
+html[data-theme] body .row,
+html[data-theme] body .month-bar,
+html[data-theme] body .dist-table,
+html[data-theme] body .dist-row,
+html[data-theme] body .room-row,
+html[data-theme] body .nurse-next,
+html[data-theme] body .wg-card,
+html[data-theme] body .report-card,
+html[data-theme] body .acct-hero,
+html[data-theme] body .id-item,
+html[data-theme] body .pick-row,
+html[data-theme] body .msg-text,
+html[data-theme] body .who,
+html[data-theme] body .chip-day,
+html[data-theme] body .cov-chip {
+  background-color: var(--glass-bg) !important;
+  background-image: none !important;
+  backdrop-filter: blur(22px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(180%) !important;
+  border: 1px solid transparent !important;
+  border-top-color: var(--edge-top) !important;
+  border-bottom-color: var(--edge-bot) !important;
+  box-shadow: var(--glass-shadow) !important;
+}
+
+/* kill the old gloss and the nested layers */
+html[data-theme] body .card::after,
+html[data-theme] body .card-tight::after,
+html[data-theme] body .gate-card::after,
+html[data-theme] body .dialog::after,
+html[data-theme] body .dash-hero::after {
+  display: none !important;
+  background: none !important;
+}
+html[data-theme] body .card *,
+html[data-theme] body .card-tight *,
+html[data-theme] body .stat *,
+html[data-theme] body .row *,
+html[data-theme] body .dist-table *,
+html[data-theme] body .month-bar *,
+html[data-theme] body .nurse-next *,
+html[data-theme] body .report-card * {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* header and tab bar as compact pills */
+html[data-theme] body .app-header {
+  background-color: var(--glass-bg-strong) !important;
+  background-image: none !important;
+  backdrop-filter: blur(26px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(26px) saturate(180%) !important;
+  border-bottom: 1px solid var(--edge-bot) !important;
+  box-shadow: 0 1px 0 var(--edge-top) inset, 0 6px 18px rgba(0, 0, 0, 0.12) !important;
+}
+html[data-theme] body .tabbar {
+  left: 14px !important;
+  right: 14px !important;
+  bottom: 12px !important;
+  width: auto !important;
+  border-radius: 26px !important;
+  background-color: var(--glass-bg-strong) !important;
+  background-image: none !important;
+  backdrop-filter: blur(26px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(26px) saturate(180%) !important;
+  border: 1px solid transparent !important;
+  border-top-color: var(--edge-top) !important;
+  border-bottom-color: var(--edge-bot) !important;
+  box-shadow: var(--glass-shadow) !important;
+  padding: 4px 6px !important;
+}
+html[data-theme] body .tabbar button {
+  border-radius: 20px !important;
+  height: 46px !important;
+}
+
+/* buttons as pills */
+html[data-theme] body .btn {
+  border-radius: 999px !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+html[data-theme] body .btn.btn-ghost {
+  background-color: var(--glass-bg) !important;
+  background-image: none !important;
+  border: 1px solid transparent !important;
+  border-top-color: var(--edge-top) !important;
+  border-bottom-color: var(--edge-bot) !important;
+}
+
+/* inputs */
+html[data-theme] body .f-in,
+html[data-theme] body .gate-in,
+html[data-theme] body input[type="search"],
+html[data-theme] body select,
+html[data-theme] body textarea,
+html[data-theme] body .chat-compose {
+  background-color: var(--glass-bg) !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-radius: 14px !important;
+}
+
+/* sheets */
+html[data-theme] body .sheet {
+  background-color: var(--glass-bg-strong) !important;
+  background-image: none !important;
+  backdrop-filter: blur(26px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(26px) saturate(180%) !important;
+  border-top: 1px solid var(--edge-top) !important;
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.28) !important;
+}
+html[data-theme] body .sheet-backdrop {
+  background: rgba(6, 8, 14, 0.42) !important;
+  backdrop-filter: blur(2px) !important;
+  -webkit-backdrop-filter: blur(2px) !important;
+}
+
+/* gate */
+html[data-theme] body .gate-scene {
+  display: none !important;
+}
+html[data-theme] body .gate-card {
+  background-color: var(--glass-bg-strong) !important;
+  background-image: none !important;
+  backdrop-filter: blur(24px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
+  border: 1px solid transparent !important;
+  border-top-color: var(--edge-top) !important;
+  border-bottom-color: var(--edge-bot) !important;
+  box-shadow: var(--glass-shadow) !important;
+}
+/* Surface v3c — التوزيعة: quiet canvas for the day block */
+html[data-theme] body .dist-wrap {
+  background: none !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+html[data-theme] body .dist-date {
+  background-color: var(--glass-bg-strong) !important;
+  background-image: none !important;
+  backdrop-filter: blur(22px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(180%) !important;
+  border: 1px solid transparent !important;
+  border-top-color: var(--edge-top) !important;
+  border-bottom-color: var(--edge-bot) !important;
+  box-shadow: var(--glass-shadow) !important;
+}
+html[data-theme] body .dist-table,
+html[data-theme] body .dist-row {
+  background-color: var(--glass-bg) !important;
+  background-image: none !important;
+}
+html[data-theme] body .dash-hero {
+  background-color: var(--glass-bg) !important;
+  background-image: none !important;
+}
+html[data-theme] body .dcard {
+  background-color: var(--glass-bg) !important;
+  background-image: none !important;
+}
+/* Surface v4 — dark keeps a soft blue/violet wash, light goes warm neutral */
+html[data-theme="dark"],
+html[data-theme="dark"] body {
+  background-color: #070a12 !important;
+  background-image:
+    radial-gradient(58% 44% at 12% -6%, rgba(59, 92, 246, 0.30) 0%, rgba(59, 92, 246, 0) 68%),
+    radial-gradient(52% 40% at 92% 6%, rgba(124, 58, 237, 0.24) 0%, rgba(124, 58, 237, 0) 70%),
+    radial-gradient(70% 50% at 50% 108%, rgba(14, 165, 233, 0.14) 0%, rgba(14, 165, 233, 0) 72%) !important;
+  background-attachment: fixed !important;
+  background-repeat: no-repeat !important;
+}
+html[data-theme="light"],
+html[data-theme="light"] body {
+  background-color: #f4f2ee !important;
+  background-image:
+    radial-gradient(56% 40% at 100% -8%, rgba(99, 102, 241, 0.10) 0%, rgba(99, 102, 241, 0) 70%),
+    linear-gradient(180deg, #fbfaf7 0%, #f2f0eb 58%, #eeece7 100%) !important;
+  background-attachment: fixed !important;
+  background-repeat: no-repeat !important;
+}
+
+/* dark: a touch more fill so the glass reads over the wash */
+html[data-theme="dark"] body {
+  --glass-bg: rgba(255, 255, 255, 0.06);
+  --glass-bg-strong: rgba(18, 22, 34, 0.55);
+  --edge-top: rgba(255, 255, 255, 0.18);
+  --edge-bot: rgba(0, 0, 0, 0.5);
+}
+/* light: warm paper, stronger fill so white controls stay visible */
+html[data-theme="light"] body {
+  --glass-bg: rgba(255, 255, 255, 0.68);
+  --glass-bg-strong: rgba(255, 255, 255, 0.82);
+  --edge-top: rgba(255, 255, 255, 0.98);
+  --edge-bot: rgba(60, 52, 40, 0.12);
+}
+
+/* light-mode contrast: print, report and room chips get a visible edge */
+html[data-theme="light"] body .dist-date .btn,
+html[data-theme="light"] body .dist-print-btn,
+html[data-theme="light"] body #view-dist .btn,
+html[data-theme="light"] body .case-grid .case-pill,
+html[data-theme="light"] body .room-row,
+html[data-theme="light"] body .room-chip,
+html[data-theme="light"] body .chip-day,
+html[data-theme="light"] body .cov-chip {
+  background-color: rgba(255, 255, 255, 0.94) !important;
+  background-image: none !important;
+  border: 1px solid rgba(60, 52, 40, 0.16) !important;
+  color: #1c2230 !important;
+  box-shadow: 0 1px 2px rgba(60, 52, 40, 0.08) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html[data-theme="dark"] body .dist-date .btn,
+html[data-theme="dark"] body .dist-print-btn,
+html[data-theme="dark"] body #view-dist .btn,
+html[data-theme="dark"] body .case-grid .case-pill {
+  background-color: rgba(255, 255, 255, 0.07) !important;
+  background-image: none !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  color: #eef2f8 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* keep the glass but let the wash through the header and tab bar */
+html[data-theme] body .app-header,
+html[data-theme] body .tabbar {
+  background-color: var(--glass-bg-strong) !important;
+}
+html[data-theme=dark] .gate{background-color:#070a12!important;background-image:radial-gradient(58% 44% at 12% -6%,rgba(59,92,246,.3),transparent 68%),radial-gradient(52% 40% at 92% 6%,rgba(124,58,237,.24),transparent 70%),radial-gradient(70% 50% at 50% 108%,rgba(14,165,233,.14),transparent 72%)!important}
+html[data-theme=light] .gate{background-color:#f4f2ee!important;background-image:radial-gradient(56% 40% at 100% -8%,rgba(99,102,241,.1),transparent 70%),linear-gradient(180deg,#fbfaf7,#f2f0eb 58%,#eeece7)!important}
+html[data-theme=dark] body{background-color:#0a0e26!important;background-image:radial-gradient(120% 90% at 12% -12%,rgba(84,88,225,.60),transparent 62%),radial-gradient(110% 80% at 96% 8%,rgba(132,58,205,.46),transparent 64%),radial-gradient(140% 95% at 50% 118%,rgba(37,74,190,.46),transparent 66%),linear-gradient(180deg,#131a44 0%,#0d1230 55%,#0a0e26 100%)!important;background-attachment:fixed!important;background-repeat:no-repeat!important}
+html[data-theme=dark] body{--glass-bg:rgba(255,255,255,.10);--glass-bg-strong:rgba(22,26,58,.62)}
+html[data-theme=dark] body [aria-selected=true],html[data-theme=dark] body [aria-pressed=true],html[data-theme=dark] body .seg .is-active,html[data-theme=dark] body .seg-btn.is-active,html[data-theme=dark] body .seg-item.is-active{background:linear-gradient(180deg,rgba(146,130,255,.36),rgba(104,88,224,.22))!important;border:1px solid rgba(196,186,255,.46)!important;color:#f4f2ff!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.30)!important}
+html[data-theme] body .tabbar{bottom:calc(10px + env(safe-area-inset-bottom))!important;height:auto!important;max-height:none!important;padding:7px 8px!important;overflow:visible!important;z-index:80!important}
+html[data-theme] body .app-main{padding-bottom:calc(var(--tab-h) + 104px + env(safe-area-inset-bottom))!important}
+html[data-theme=dark] body .tabbar{background:rgba(26,28,64,.74)!important;border:1px solid rgba(178,168,255,.30)!important}
+html[data-theme] body .tabbar{left:10px!important;right:10px!important;width:auto!important;max-width:none!important;transform:none!important;margin:0!important}
+
+/* header title spacing */
+.hdr-titles{display:flex;flex-direction:column;gap:7px}
+.hdr-unit{line-height:1.5}
+.hdr-h1{margin-top:0;line-height:1.35}
+
+
+/* ============================================================
+   المحادثة — تخطيط ثابت وفق المساحة الحقيقية + فقاعات جديدة
+   (2026-12-22)
+   ============================================================ */
+
+/* 1) لون نص الحقول: في الوضع النهاري كان يرث --ink الليلي (أبيض على أبيض) */
+html[data-theme="light"] body input,
+html[data-theme="light"] body textarea,
+html[data-theme="light"] body select,
+html[data-theme="light"] body .f-in,
+html[data-theme="light"] body .gate-in,
+html[data-theme="light"] body .chat-compose textarea{color:#0b1220 !important}
+html[data-theme="dark"] body input,
+html[data-theme="dark"] body textarea,
+html[data-theme="dark"] body select,
+html[data-theme="dark"] body .f-in,
+html[data-theme="dark"] body .gate-in,
+html[data-theme="dark"] body .chat-compose textarea{color:#f4f7ff !important}
+html[data-theme="light"] body input::placeholder,
+html[data-theme="light"] body textarea::placeholder{color:#8a97ad !important;opacity:1 !important}
+html[data-theme="dark"] body input::placeholder,
+html[data-theme="dark"] body textarea::placeholder{color:#9fb0cd !important;opacity:1 !important}
+
+/* 2) الهيكل: العمود يملأ المساحة بين الرأس وشريط التبويب */
+html[data-theme] body.chat-open{padding-bottom:0 !important}
+html[data-theme] body.chat-open .app-main{padding-bottom:6px !important}
+#view-chat{display:flex;flex-direction:column;min-height:0;height:auto}
+#view-chat .chat-wrap{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px}
+#view-chat .chat-list{flex:1 1 auto;min-height:0 !important;height:auto !important;overflow-y:auto;
+  overscroll-behavior:contain;display:flex;flex-direction:column;gap:4px;padding:8px 2px 10px;
+  scroll-behavior:smooth;-webkit-overflow-scrolling:touch}
+
+/* 3) صندوق الكتابة: لا يتجاوز العرض ولا يطفو */
+#view-chat .chat-compose{flex:0 0 auto;min-width:0;max-width:100%;overflow:hidden;border-radius:22px;
+  padding:6px 6px 6px 8px;gap:6px;align-items:flex-end}
+#view-chat .chat-compose textarea{flex:1 1 auto;min-width:0;width:100%;min-height:40px;max-height:104px;
+  padding:10px 6px;font-size:14px;line-height:1.55;background:transparent;border:0;outline:none;resize:none}
+#view-chat .chat-send{flex:0 0 44px;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;
+  background:linear-gradient(135deg,#0f766e,#0e7490);color:#fff;border:0;
+  box-shadow:0 8px 16px -10px rgba(15,118,110,.9)}
+#view-chat .chat-send svg{transform:scaleX(-1)}
+#view-chat .chat-send:disabled{opacity:.42;box-shadow:none}
+
+/* 4) الفقاعات */
+#view-chat .msg{max-width:84%;gap:8px;align-items:flex-start}
+#view-chat .msg.mine{align-self:flex-end;flex-direction:row-reverse}
+#view-chat .msg-av{width:28px;height:28px;flex:0 0 28px;border-radius:50%;font-size:10.5px;margin-top:2px}
+#view-chat .msg-body{min-width:0;display:flex;flex-direction:column;gap:2px;align-items:flex-start}
+#view-chat .msg.mine .msg-body{align-items:flex-end}
+#view-chat .msg-top{display:flex;align-items:center;gap:5px;margin:0 3px 1px;flex-wrap:wrap}
+#view-chat .msg-name{font-size:11px;font-weight:800;color:#41536e;max-width:150px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#view-chat .msg-badge{font-size:9px;font-weight:800;padding:1px 6px;border-radius:999px;
+  background:#e8eefc;color:#26389c}
+#view-chat .msg-text{background:#fff;color:#14213a;border:1px solid rgba(15,23,42,.06);
+  border-radius:16px;border-start-start-radius:6px;padding:9px 13px;font-size:13.5px;line-height:1.75;
+  white-space:pre-wrap;overflow-wrap:anywhere;
+  box-shadow:0 1px 2px rgba(15,23,42,.05),0 12px 22px -20px rgba(15,23,42,.7)}
+#view-chat .msg.mine .msg-text{background:linear-gradient(135deg,#0f766e,#0e7490);color:#fff;border:0;
+  border-start-start-radius:16px;border-start-end-radius:6px;
+  box-shadow:0 10px 20px -16px rgba(15,118,110,.9)}
+#view-chat .msg-foot{display:flex;align-items:center;gap:6px;margin:1px 3px 0}
+#view-chat .msg.mine .msg-foot{flex-direction:row-reverse}
+#view-chat .msg-time{font-size:10px;color:#7c8aa1;font-weight:700;letter-spacing:.2px}
+#view-chat .msg-del{width:17px;height:17px;border-radius:50%;display:grid;place-items:center;font-size:9px;
+  color:#7c8aa1;background:rgba(15,23,42,.05);border:1px solid rgba(15,23,42,.06);opacity:.55;
+  margin-inline-start:auto}
+#view-chat .day-div{align-self:center;margin:12px 0 4px}
+#view-chat .day-div span{font-size:10.5px;font-weight:800;color:#5d6d86;background:rgba(15,23,42,.055);
+  border:1px solid rgba(15,23,42,.05);border-radius:999px;padding:4px 14px}
+#view-chat .chat-more{align-self:center;font-size:11.5px;font-weight:700;color:#41536e;
+  background:rgba(15,23,42,.04);border:1px solid rgba(15,23,42,.06);border-radius:999px;padding:7px 14px}
+
+/* 5) الحالة الفارغة: تملأ المساحة وتتوسط */
+#view-chat .chat-empty{flex:1 1 auto;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:9px;text-align:center;padding:24px 20px;color:#6b7c96}
+#view-chat .chat-empty .ce-ico{width:54px;height:54px;border-radius:50%;display:grid;place-items:center;
+  background:rgba(15,118,110,.10);color:#0f766e}
+#view-chat .chat-empty b{font-size:13.5px;color:#2b3b54;font-weight:800}
+#view-chat .chat-empty p{margin:0;font-size:12px;line-height:1.75;max-width:250px}
+
+/* 6) الوضع الليلي */
+html[data-theme="dark"] #view-chat .msg-text{background:rgba(255,255,255,.075);color:#eaf0ff;
+  border-color:rgba(255,255,255,.10);box-shadow:none}
+html[data-theme="dark"] #view-chat .msg-name{color:#b9c7e2}
+html[data-theme="dark"] #view-chat .msg-badge{background:rgba(120,146,255,.18);color:#c8d4ff}
+html[data-theme="dark"] #view-chat .msg-time{color:#8fa0bd}
+html[data-theme="dark"] #view-chat .msg-del{color:#8fa0bd;background:rgba(255,255,255,.08);
+  border-color:rgba(255,255,255,.10)}
+html[data-theme="dark"] #view-chat .day-div span{background:rgba(255,255,255,.08);color:#c2cee6;
+  border-color:rgba(255,255,255,.08)}
+html[data-theme="dark"] #view-chat .chat-empty b{color:#e6eeff}
+html[data-theme="dark"] #view-chat .chat-empty .ce-ico{background:rgba(127,224,200,.12);color:#7fe0c8}
+html[data-theme="dark"] #view-chat .chat-more{color:#c2cee6;background:rgba(255,255,255,.06);
+  border-color:rgba(255,255,255,.10)}
+
+
+/* ============================================================
+   المحادثة v2 — إيقاع الرسائل، صورة واسم مرة لكل مجموعة،
+   الوقت داخل الفقاعة، زر الحذف يظهر باللمس فقط
+   ============================================================ */
+#view-chat .chat-list{scrollbar-width:none;-ms-overflow-style:none}
+#view-chat .chat-list::-webkit-scrollbar{width:0;height:0}
+#view-chat .msg{margin-top:12px}
+#view-chat .msg.run-mid{margin-top:3px}
+#view-chat .msg-av-spacer{width:28px;flex:0 0 28px}
+#view-chat .msg-text{position:relative;max-width:100%}
+#view-chat .msg-meta{float:inline-end;margin-top:6px;margin-inline-start:10px;font-size:10px;
+  font-weight:700;color:#8494ab;line-height:1;letter-spacing:.2px}
+#view-chat .msg.mine .msg-meta{color:rgba(255,255,255,.72)}
+#view-chat .msg-del{position:absolute;top:-7px;inset-inline-start:-7px;display:none;
+  width:19px;height:19px;border-radius:50%;place-items:center;font-size:9px;color:#64748b;
+  background:#fff;border:1px solid rgba(15,23,42,.10);box-shadow:0 4px 10px -6px rgba(15,23,42,.6);z-index:2}
+#view-chat .msg.reveal .msg-del{display:grid}
+html[data-theme="dark"] #view-chat .msg-del{background:#1b2740;color:#c2cee6;border-color:rgba(255,255,255,.14)}
+html[data-theme="dark"] #view-chat .msg-meta{color:#8fa0bd}
+
+
+/* ============================================================
+   المحادثة v3 — الفقاعة تتجاوز قاعدة الزجاج العامة
+   (قاعدة الزجاج تضبط .msg-text بـ !important فتلغي لون الرسائل الخاصة)
+   ============================================================ */
+html[data-theme] body #view-chat .msg-text{
+  background:#ffffff !important;
+  border:1px solid rgba(15,23,42,.06) !important;
+  color:#14213a !important}
+html[data-theme] body #view-chat .msg.mine .msg-text{
+  background:linear-gradient(135deg,#0f766e,#0e7490) !important;
+  color:#ffffff !important;
+  border:0 !important}
+html[data-theme="dark"] body #view-chat .msg-text{
+  background:rgba(255,255,255,.075) !important;
+  color:#eaf0ff !important;
+  border:1px solid rgba(255,255,255,.10) !important}
+html[data-theme="dark"] body #view-chat .msg.mine .msg-text{
+  background:linear-gradient(135deg,#0f766e,#0e7490) !important;
+  color:#ffffff !important;
+  border:0 !important}
+
+
+/* المحادثة v4 — رسائلي: بلا اسم ولا صورة (اللون والمكان يكفيان) */
+html[data-theme] body #view-chat .msg.mine .msg-av,
+html[data-theme] body #view-chat .msg.mine .msg-av-spacer,
+html[data-theme] body #view-chat .msg.mine .msg-top{display:none !important}
+html[data-theme] body #view-chat .msg.mine .msg-text{
+  border-start-start-radius:16px;border-start-end-radius:16px}
+
+
+/* المحادثة v5 — مسافة بين الوقت والنص داخل الفقاعة */
+html[data-theme] body #view-chat .msg-text .msg-meta{margin-inline-start:0;margin-inline-end:10px}
+
+
+/* المحادثة v6 — زر الحذف: دائرة واضحة على حرف الفقاعة، تظهر باللمس فقط */
+html[data-theme] body #view-chat .msg-del{
+  display:none !important;
+  position:absolute;inset-block-start:-9px;inset-inline-end:-9px;
+  width:22px;height:22px;border-radius:50%;padding:0;
+  place-items:center;font-size:11px;line-height:1;
+  background:#ffffff;color:#b42318;border:1px solid rgba(15,23,42,.14);
+  box-shadow:0 6px 14px -6px rgba(15,23,42,.45);
+  opacity:1 !important;visibility:visible !important;z-index:3}
+html[data-theme] body #view-chat .msg.reveal .msg-del{display:grid !important}
+html[data-theme="dark"] body #view-chat .msg-del{
+  background:#243250;color:#ff9a90;border-color:rgba(255,255,255,.20);
+  box-shadow:0 6px 14px -6px rgba(0,0,0,.7)}
+
+
+/* المحادثة v7 — زر الحذف على الناحية الداخلية للفقاعة، بعيد عن حرف الشاشة */
+html[data-theme] body #view-chat .msg.mine .msg-del{inset-inline-end:auto;inset-inline-start:-10px}
+html[data-theme] body #view-chat .msg:not(.mine) .msg-del{inset-inline-start:auto;inset-inline-end:-10px}
+
+
+/* ============================================================
+   المحادثة v8 — منع تكبير iOS عند لمس أي حقل
+   سفاري بيكبّر الصفحة لو الحقل أقل من 16px ومش بيرجعها
+   ============================================================ */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+html[data-theme] body input,
+html[data-theme] body textarea,
+html[data-theme] body select{font-size:16px !important;line-height:1.4}
+html[data-theme] body .chat-compose textarea{padding-block:9px;line-height:1.45}
+html[data-theme] body .note{font-size:16px !important;line-height:1.5}
+html[data-theme] body .gate-in{font-size:16px !important;line-height:1.35}
+
+
+/* ============================================================
+   لوحة المعلومات — شارت تغطية أيام الشهر
+   ============================================================ */
+.mchart{position:relative;height:64px;display:flex;align-items:flex-end;gap:2px;padding:0 2px;margin:4px 0 2px}
+.mbar{flex:1 1 0;min-width:0;height:100%;display:flex;align-items:flex-end;background:none;border:0;padding:0;cursor:pointer}
+.mbar-fill{width:100%;border-radius:3px 3px 2px 2px;
+  background:linear-gradient(180deg,rgba(15,118,110,.92),rgba(15,118,110,.55))}
+.mbar.short .mbar-fill{background:linear-gradient(180deg,#f0a95a,#c2740c)}
+.mbar.t-today .mbar-fill{outline:2px solid var(--accent-1);outline-offset:1px}
+.mbar:active .mbar-fill{transform:scaleY(.97)}
+.mline{position:absolute;left:2px;right:2px;bottom:56px;border-top:1px dashed rgba(15,118,110,.6);pointer-events:none}
+.mline-lbl{position:absolute;inset-inline-end:2px;bottom:58px;font-size:8.5px;color:var(--ink-3);pointer-events:none}
+.mticks{display:flex;gap:2px;padding:0 2px;margin-top:2px}
+.mticks span{flex:1 1 0;min-width:0;text-align:center;font-size:8.5px;color:var(--ink-3);line-height:1}
+.msum{margin-top:8px;font-size:11.5px;line-height:1.5;color:var(--ink-2)}
+.msum b{font-weight:800;color:var(--ink)}
+html[data-theme="dark"] .mline{border-top-color:rgba(80,217,201,.55)}
+
+
+/* ألوان سطر الملخص في الشارت — على الثيمين */
+html[data-theme] body .card .msum{color:#33415a !important}
+html[data-theme] body .card .msum b{color:#0b1220 !important;font-weight:800}
+html[data-theme] body .card .msum .num{color:#0b1220 !important}
+html[data-theme="dark"] body .card .msum{color:#c2cee6 !important}
+html[data-theme="dark"] body .card .msum b,
+html[data-theme="dark"] body .card .msum .num{color:#eaf0ff !important}
+html[data-theme] body .card .mticks span{color:#66748c !important}
+html[data-theme="dark"] body .card .mticks span{color:#93a3c2 !important}
+html[data-theme] body .card .mline-lbl{color:#66748c !important}
+html[data-theme="dark"] body .card .mline-lbl{color:#93a3c2 !important}
+
+
+/* مفتاح الوردية فوق شارت الشهر */
+.mseg{margin:10px 0 4px}
+
+
+/* شارتا الورديتين فوق بعض */
+.mgrp{margin-top:12px}
+.mgrp:first-of-type{margin-top:6px}
+.mhead{display:flex;align-items:baseline;justify-content:space-between;gap:8px;
+  font-size:11.5px;font-weight:700;color:#33415a;margin:0 2px 5px}
+.mhead .mhead-n{font-weight:600;font-size:11px;color:#66748c}
+.mhead .mhead-n b{font-weight:800;color:#0b1220}
+html[data-theme="dark"] .mhead{color:#c2cee6}
+html[data-theme="dark"] .mhead .mhead-n{color:#93a3c2}
+html[data-theme="dark"] .mhead .mhead-n b{color:#eaf0ff}
+.mgrp .msum{margin-top:6px}
+
+
+/* فصل واضح بين الورديتين ومساحة لسطر الملخص */
+.mgrp + .mgrp{border-top:1px solid var(--glass-line-soft);padding-top:12px;margin-top:12px}
+.mgrp .msum{margin-top:9px;line-height:1.65;padding-bottom:2px}
+
+
+/* ============================================================
+   تفصيل الأيام: سطر لكل يوم — العدد والباقي ورقم اليوم
+   ============================================================ */
+.dlist{margin-top:2px}
+.dhead{display:grid;grid-template-columns:26px 1fr 1fr;gap:6px;padding:0 6px 6px;
+  font-size:10px;font-weight:700;color:#66748c}
+.dhead span:nth-child(2),.dhead span:nth-child(3){text-align:center}
+.drow{width:100%;display:grid;grid-template-columns:26px 1fr 1fr;gap:6px;align-items:center;
+  padding:7px 6px;border:0;border-radius:11px;background:transparent;color:inherit;
+  font-size:11px;text-align:start;cursor:pointer}
+.drow + .drow{margin-top:1px}
+.drow.short{background:rgba(240,169,90,.14)}
+.drow.short .drow-d{background:rgba(240,169,90,.30);color:#8a4a06}
+.drow-d{display:grid;place-items:center;width:26px;height:22px;border-radius:7px;
+  background:rgba(15,23,42,.06);color:#33415a;font-size:11px;font-weight:800}
+.drow-c{display:flex;align-items:baseline;justify-content:center;gap:3px;white-space:nowrap;color:#33415a}
+.drow-c .drow-k{font-style:normal;font-size:10px;color:#66748c;margin-inline-end:2px}
+.drow-c b{font-weight:800;color:#0b1220}
+.drow-c em{font-style:normal;font-size:10px;color:#8a4a06;margin-inline-start:4px;font-weight:700}
+.drow:not(.short) .drow-c em{color:#0f5f58}
+html[data-theme="dark"] .dhead{color:#93a3c2}
+html[data-theme="dark"] .drow.short{background:rgba(240,169,90,.14)}
+html[data-theme="dark"] .drow-d{background:rgba(255,255,255,.08);color:#c2cee6}
+html[data-theme="dark"] .drow.short .drow-d{background:rgba(240,169,90,.28);color:#ffd9a8}
+html[data-theme="dark"] .drow-c{color:#c2cee6}
+html[data-theme="dark"] .drow-c .drow-k{color:#93a3c2}
+html[data-theme="dark"] .drow-c b{color:#eaf0ff}
+html[data-theme="dark"] .drow-c em{color:#ffc98a}
+html[data-theme="dark"] .drow:not(.short) .drow-c em{color:#8fe3d6}
+.mbar-n{font-size:8.5px;line-height:1;color:#66748c;margin-bottom:2px}
+html[data-theme="dark"] .mbar-n{color:#93a3c2}
+
+
+/* فاصل رقيق بين عمود النهاري وعمود الليلي في تفصيل الأيام */
+.drow,.dhead{gap:10px}
+.drow-c:nth-child(3),.dhead span:nth-child(3){
+  border-inline-start:1px solid rgba(15,23,42,.10);padding-inline-start:9px}
+html[data-theme="dark"] .drow-c:nth-child(3),
+html[data-theme="dark"] .dhead span:nth-child(3){border-inline-start-color:rgba(255,255,255,.12)}
+
+
+/* الشهر: أعمدة عريضة تُسحب أفقياً، كل عمود يحمل رقمه وأرقامه */
+.mwrap{position:relative;margin-top:2px}
+.mscroll{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;
+  scrollbar-width:thin;scrollbar-color:rgba(15,118,110,.45) transparent;
+  -webkit-mask-image:linear-gradient(to left,#000 0,#000 calc(100% - 18px),transparent 100%);
+  mask-image:linear-gradient(to left,#000 0,#000 calc(100% - 14px),transparent 100%)}
+.mscroll::-webkit-scrollbar{height:5px}
+.mscroll::-webkit-scrollbar-thumb{background:rgba(15,118,110,.45);border-radius:4px}
+.mscroll::-webkit-scrollbar-track{background:transparent}
+.mscroll.at-end{-webkit-mask-image:none;mask-image:none}
+.mtrack{position:relative;padding-bottom:2px}
+.mchart{position:relative;height:auto;display:flex;align-items:flex-end;gap:2px;padding:0 2px;margin:2px 0 0}
+.mcol{flex:0 0 46px;width:46px;height:112px;display:flex;flex-direction:column;align-items:center;
+  justify-content:flex-end;background:none;border:0;padding:0 1px;cursor:pointer}
+.mcol-n{font-size:10.5px;line-height:1;height:12px;margin-bottom:5px;color:#66748c;font-weight:700}
+.mcol-bar{width:100%;height:56px;display:flex;align-items:flex-end;justify-content:center;
+  border-top:1px dashed rgba(15,118,110,.55)}
+.mcol-m{display:flex;flex-direction:column;align-items:center;line-height:1.08;
+  margin-top:2px;color:#8a5a12;font-weight:700;white-space:nowrap}
+.mcol-m i{font-style:normal;font-size:8.5px;font-weight:600;opacity:.92}
+.mcol-m b{font-size:10.5px;font-weight:800}
+.mcol.met .mcol-m{color:#0f766e}
+.mcol-d{font-size:11px;line-height:1;height:13px;margin-top:4px;color:#66748c;font-weight:600}
+.mcol.met .mbar-fill{background:linear-gradient(180deg,rgba(15,118,110,.92),rgba(15,118,110,.55))}
+.mcol.short .mbar-fill{background:linear-gradient(180deg,#f0a95a,#c2740c)}
+.mcol.t-today .mbar-fill{outline:2px solid var(--accent-1);outline-offset:1px}
+.mcol.t-today .mcol-d{color:#0b1220;background:rgba(15,118,110,.14);border-radius:5px;padding:0 3px}
+.mcol:active .mbar-fill{transform:scaleY(.97)}
+html[data-theme="dark"] .mcol-n,html[data-theme="dark"] .mcol-d{color:#93a3c2}
+html[data-theme="dark"] .mcol-m{color:#e0b06a}
+html[data-theme="dark"] .mcol.met .mcol-m{color:#7fe3d5}
+html[data-theme="dark"] .mcol-bar{border-top-color:rgba(80,217,201,.5)}
+html[data-theme="dark"] .mcol.t-today .mcol-d{color:#eaf0ff;background:rgba(80,217,201,.16)}
+.mscroll-hint{font-weight:600}
+html[data-theme="dark"] .mscroll-hint{color:#93a3c2}
+
+
+/* العدد فوق عموده نفسه، وأرضية يرتكز عليها الرسم */
+.mcol{height:auto;padding:0}
+.mchart{gap:0}
+.mcol-n{height:12px;line-height:12px;margin-bottom:0}
+.mcol-plot{width:100%;height:56px;display:flex;align-items:flex-end;justify-content:center;
+  border-top:1px dashed rgba(15,118,110,.55);border-bottom:1px solid rgba(15,23,42,.20)}
+.mcol-v{width:30px;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-end}
+html[data-theme="dark"] .mcol-plot{border-top-color:rgba(80,217,201,.5);border-bottom-color:rgba(255,255,255,.24)}
+
+
+/* ---------- إصلاح شاشة الدخول ----------
+   المشهد المرسوم متوقف من زمان (.gate-scene{display:none} في القسم 7)، وخلفية البوابة
+   بقت var(--page-bg). لكن ألوان النص فضلت ألوان المشهد الليلي (أبيض/كريمي) وبتتغيّر
+   بالساعة: من 5 العصر لـ5 الصبح البوابة بتاخد is-night. في الثيم الفاتح ده كان بيخلّي
+   النص أبيض على خلفية فاتحة. الحل: في الثيم الفاتح النص والأدوات يتبعوا الثيم مهما كان
+   الوقت. الثيم الغامق زي ما هو (ألوان الليل مناسبة لخلفيته الغامقة). */
+html[data-theme="light"] body .gate .gate-title{color:#16233a;text-shadow:none}
+html[data-theme="light"] body .gate .gate-unit{color:#4c5c7a}
+html[data-theme="light"] body .gate .gate-hello{color:#7a4f22}
+html[data-theme="light"] body .gate .gate-hint{color:#3b4a66}
+html[data-theme="light"] body .gate .gate-foot{color:#5a6a86}
+html[data-theme="light"] body .gate .gate-lbl{color:#2b3a55}
+html[data-theme="light"] body .gate .keep-row span{color:#2b3a55 !important}
+html[data-theme="light"] body .gate .gate-field .gate-in{
+  background:rgba(255,255,255,.72) !important;
+  border:1.2px solid rgba(120,146,190,.45) !important;
+  color:#16233a !important}
+html[data-theme="light"] body .gate .gate-field .gate-in::placeholder{color:#6b7c9c !important}
+html[data-theme="light"] body .gate .gate-ico{color:#5b6d8f}
+html[data-theme="light"] body .gate .gate-btn.btn-primary{
+  background:linear-gradient(120deg,#93a9ff 0%,#b79cf0 52%,#ffa6c6 100%) !important;
+  color:#0d1728 !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.95),0 16px 30px -16px rgba(70,92,180,.6) !important}
+
+/* شريط التنقل بياخد display:grid فبيتجاهل خاصية hidden، فكان بيظهر فوق شاشة الدخول */
+.tabbar[hidden]{display:none !important}
+
+
+/* ---------- التثبيت على الشاشة الرئيسية ---------- */
+.install-bar{position:fixed;inset-inline:12px;bottom:calc(var(--tab-h) + env(safe-area-inset-bottom) + 12px);
+  z-index:60;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:16px;
+  background:var(--glass-bg-strong);border:1px solid var(--glass-line);
+  box-shadow:0 14px 34px -16px rgba(15,23,42,.45);
+  -webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);
+  font-size:12.5px;line-height:1.55;color:var(--ink)}
+.install-bar .ib-txt{flex:1 1 auto;min-width:0}
+.install-bar .ib-btn{flex:0 0 auto;border:0;border-radius:11px;padding:8px 14px;font:inherit;font-weight:800;
+  color:#0b1728;background:linear-gradient(120deg,#93a9ff,#b79cf0 52%,#ffa6c6);cursor:pointer}
+.install-bar .ib-x{flex:0 0 auto;border:0;background:none;color:var(--ink-3);font-size:15px;padding:4px 2px;cursor:pointer}
+html[data-theme="dark"] .install-bar{background:rgba(20,28,48,.88);color:#eaf0ff;border-color:rgba(255,255,255,.14)}
+html[data-theme="dark"] .install-bar .ib-x{color:#93a3c2}
+@media (display-mode: standalone){.install-bar{display:none !important}}
+
+/* iOS: منع تكبير الصفحة لما يتركّز على أي حقل */
+@supports (-webkit-touch-callout: none){
+  input,select,textarea,.gate-in,.f-in{font-size:16px !important}
+}
+
+
+/* pwa2: تنفّس لشريط التثبيت */
+.install-bar{padding:12px 14px;gap:12px;align-items:center}
+.install-bar .ib-txt{flex:1 1 auto;min-width:0;padding-inline-start:6px;line-height:1.45}
+.install-bar .ib-btn{flex:0 0 auto;margin-inline-start:2px;min-height:36px;padding:8px 16px}
+.install-bar .ib-x{flex:0 0 auto;margin-inline-start:2px}
+@media (max-width:370px){
+  .install-bar{padding:11px 12px;gap:10px;font-size:12px}
+  .install-bar .ib-txt{padding-inline-start:4px}
+  .install-bar .ib-btn{padding:7px 13px}
+}
+body.wd-stamp .install-bar{bottom:calc(var(--tab-h) + env(safe-area-inset-bottom) + 18px + var(--stamp-h, 76px))}
+
+/* pwa2: ختم «آخر نسخة محفوظة» */
+#cacheStamp{position:fixed;inset-inline:14px;bottom:calc(var(--tab-h) + env(safe-area-inset-bottom) + 12px);
+  margin:0 auto;max-width:420px;z-index:61;pointer-events:none;
+  display:flex;flex-direction:column;gap:1px;align-items:center;
+  padding:9px 14px;border-radius:14px;text-align:center;
+  font:600 11.5px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;
+  background:rgba(24,32,48,.93);color:#fff;border:1px solid rgba(255,255,255,.18);
+  box-shadow:0 10px 26px -14px rgba(15,23,42,.55)}
+#cacheStamp b{font-weight:800;font-size:12px;line-height:1.4}
+#cacheStamp span{font-weight:600;opacity:.93}
+
+
+/* pwa2-colors: ألوان الشريط صريحة */
+.install-bar{background:rgba(255,255,255,.94);color:#16233a;border-color:rgba(15,23,42,.10)}
+.install-bar .ib-x{color:#5a6b85}
+html[data-theme="dark"] .install-bar{background:rgba(20,28,48,.93);color:#eaf0ff;border-color:rgba(255,255,255,.14)}
+html[data-theme="dark"] .install-bar .ib-x{color:#93a3c2}
+
+
+/* pwa3: شريط التثبيت يختفي وقت ما الختم ظاهر */
+body.wd-stamp .install-bar{display:none !important}
+
+
+/* pwa4: زر تنبيه الورديات على التقويم */
+.cal-cta{display:flex;align-items:center;gap:12px;width:100%;text-align:start;margin:0 0 12px;
+  padding:12px 14px;border-radius:16px;border:1px solid var(--glass-line);
+  background:var(--glass-bg-strong);color:var(--ink);font:inherit;cursor:pointer;
+  -webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);
+  box-shadow:0 10px 26px -18px rgba(15,23,42,.5)}
+.cal-cta .cal-ico{flex:0 0 auto;display:grid;place-items:center;width:38px;height:38px;border-radius:12px;
+  background:linear-gradient(135deg,#93a9ff,#b79cf0);color:#0b1728}
+.cal-cta .cal-tx{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}
+.cal-cta .cal-t{font-weight:800;font-size:13.5px;line-height:1.35}
+.cal-cta .cal-s{font-size:11.5px;color:var(--ink-3);line-height:1.45}
+.cal-cta .cal-go{flex:0 0 auto;font-weight:800;font-size:12px;color:#fff;
+  background:linear-gradient(120deg,#3b5bdb,#6f4bd8);padding:8px 13px;border-radius:11px}
+html[data-theme="light"] .cal-cta{background:rgba(255,255,255,.94);color:#16233a;border-color:rgba(15,23,42,.10)}
+html[data-theme="light"] .cal-cta .cal-s{color:#5a6b85}
+
+
+/* pwa5: مفيش شريط تثبيت ولا ختم فوق أي شيت مفتوح */
+body.sheet-on .install-bar,
+body.sheet-on #cacheStamp{display:none !important}
+
+
+/* pwa8: مفيش شريط تثبيت فوق رسالة قصيرة */
+body.toast-on .install-bar{display:none !important}

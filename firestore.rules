@@ -142,6 +142,14 @@ function supervisorAppend() {
 
     /* طلبات التبديل: تُنشأ من صاحبتها، ويوافق عليها الطرف الآخر */
     match /swaps/{swapId} {
+      /* رئيسة القسم توافق على الطلب أو ترفضه أو تعلّمه كمطبّق — بدون تغيير الأطراف أو الورديتين */
+      allow update: if isHead()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'applied', 'appliedAt', 'acceptedBy', 'resolvedAt'])
+        && request.resource.data.requesterId == resource.data.requesterId
+        && request.resource.data.targetId == resource.data.targetId
+        && request.resource.data.from == resource.data.from
+        && request.resource.data.to == resource.data.to;
       allow read: if signedIn() && (
         isHead() || isSupervisor()
         || resource.data.requesterUid == request.auth.uid
@@ -217,7 +225,7 @@ function supervisorAppend() {
       allow write: if isHead();
     }
 
-    /* محادثة القسم: كل حساب له ملف يقرأ ويكتب، والحذف لرئيسة التمريض والمشرفات (أو كاتبة الرسالة)
+    /* محادثة القسم: كل حساب له ملف يقرأ ويكتب، والحذف لرئيسة التمريض والمشرفات فقط
        النشر باسم الغير ممنوع: الهوية والدور يُقارنان بملف الحساب، والحذف وحده يُسمح به. */
     match /chat/{msgId} {
       allow read: if hasProfile();
@@ -233,7 +241,7 @@ function supervisorAppend() {
         && request.resource.data.createdAt is timestamp;
       allow update: if false;
       allow delete: if hasProfile()
-        && (isHead() || isSupervisor() || resource.data.uid == request.auth.uid);
+        && (isHead() || isSupervisor());
     }
 
 
@@ -351,4 +359,5 @@ function supervisorAppend() {
     }
   }
 }
+
 
