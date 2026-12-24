@@ -1549,6 +1549,16 @@
   function staffPool() {
     return (D.SUPERVISORS || []).concat(D.STAFF || []);
   }
+  /* شاشة الحسابات: الطاقم والإشراف والمساعدون ومشرفهم */
+  function accountPool() {
+    return (D.SUPERVISORS || []).concat(D.STAFF || []).concat(D.ASSISTANTS || []).concat(D.ASUPS || []);
+  }
+  function roleBadge(n) {
+    if (n.role === 'supervisor') return '<span class="sup-badge">إشراف</span>';
+    if (n.role === 'assistant') return '<span class="sup-badge">مساعد</span>';
+    if (n.role === 'asup') return '<span class="sup-badge">مشرف مساعدين</span>';
+    return '';
+  }
   function roleLabelShort(n) {
     return (n && n.role === 'supervisor') ? 'إشراف' : 'عضو';
   }
@@ -1561,21 +1571,32 @@
       var v = __codes[code] || {};
       if (v.staffId) byStaff[v.staffId] = code;
     });
-    var list = staffPool().filter(function (n) {
+    var match = function (n) {
       if (!q) return true;
       return (n.name || '').indexOf(q) >= 0 || (n.id || '').indexOf(q) >= 0 || (byStaff[n.id] || '').indexOf(q) >= 0;
-    }).slice(0, 80);
-    box.innerHTML = list.map(function (n) {
+    };
+    var groups = [
+      { title: 'فريق التمريض', people: (D.SUPERVISORS || []).concat(D.STAFF || []).filter(match) },
+      { title: 'مساعدو التمريض', people: (D.ASSISTANTS || []).filter(match) },
+      { title: 'مشرف المساعدين', people: (D.ASUPS || []).filter(match) }
+    ];
+    var rowsOf = function (n) {
       var code = byStaff[n.id];
       return '<div class="acc-row">' +
-        '<div class="acc-main"><div class="acc-name">' + esc(n.name) +
-          (n.role === 'supervisor' ? '<span class="sup-badge">إشراف</span>' : '') + '</div>' +
+        '<div class="acc-main"><div class="acc-name">' + esc(n.name) + roleBadge(n) + '</div>' +
         '<div class="acc-sub">' + (code ? 'الحساب: ' + esc(code) + ' · ' + esc((__codes[code] || {}).email || '') : 'بلا حساب') + '</div></div>' +
         (code
           ? '<button type="button" class="btn btn-ghost" style="min-height:34px;font-size:11.5px" data-action="acc-reset" data-staff="' + esc(n.id) + '">إعادة تعيين</button>'
           : '<button type="button" class="btn btn-primary" style="min-height:34px;font-size:11.5px" data-action="acc-create" data-staff="' + esc(n.id) + '">إنشاء حساب</button>') +
         '</div>';
-    }).join('') || '<div class="dist-empty">لا نتائج</div>';
+    };
+    var html = groups.map(function (g) {
+      if (!g.people.length) return '';
+      return '<div class="acc-group"><div class="acc-group-h">' + g.title +
+        ' <span class="num">' + g.people.length + '</span></div>' +
+        g.people.map(rowsOf).join('') + '</div>';
+    }).join('');
+    box.innerHTML = html || '<div class="dist-empty">لا نتائج</div>';
   }
 
   /* ---------- الحسابات: إنشاء كامل في خطوة واحدة ----------
@@ -1935,14 +1956,19 @@
           '<span class="an-name">' + esc(n.name) + '</span>' +
           '<span class="an-code num">' + esc(n.code || n.id) + '</span></button>';
       }).join('');
-      return '<div class="shift-block ' + t + ' open">' +
-        '<div class="sb-head" style="cursor:default">' +
+      var openA = (state.adminOpenAssist === t) || !!aq;
+      var namesA = assigned.slice(0, 3).map(function (x) { return x.name; }).join('، ');
+      var moreA = assigned.length > 3 ? ' +' + (assigned.length - 3) : '';
+      return '<div class="shift-block ' + t + (openA ? ' open' : '') + '">' +
+        '<button type="button" class="sb-head" data-action="admin-assist-block" data-type="' + t + '">' +
           '<span class="sb-badge ' + t + '">' + SH[t].short + '</span>' +
           '<span class="sb-tx"><span class="sb-name">' + SH[t].label + '</span>' +
             '<span class="sb-time num">' + timeLabel(t).replace(' – ', '–') + (SH[t].overnight ? '<sup class="sb-plus">+1</sup>' : '') + '</span></span>' +
+          (openA ? '' : '<span class="sb-names-inline">' + (assigned.length ? esc(namesA + moreA) : 'لا أحد بعد') + '</span>') +
           '<span class="sb-count ' + okCls + ' num">' + list.length + ' / ' + need + '</span>' +
-        '</div>' +
-        '<div class="an-grid">' + (rows || '') + freeRows + '</div>' +
+          '<span class="sb-chev">' + (openA ? '▾' : '▸') + '</span>' +
+        '</button>' +
+        (openA ? '<div class="an-grid">' + (rows || '') + freeRows + '</div>' : '') +
       '</div>';
     }).join('');
   }
@@ -4263,6 +4289,11 @@
       case 'cancel-approve': approveCancel(id); break;
       case 'cancel-reject': rejectCancel(id); break;
       case 'cancel-withdraw': withdrawCancel(id); break;
+      case 'admin-assist-block':
+        var at = t.getAttribute('data-type');
+        state.adminOpenAssist = (state.adminOpenAssist === at) ? null : at;
+        var abox2 = $('#assistBlocks'); if (abox2) abox2.innerHTML = assistBlocksHTML(state.adminDay);
+        break;
       case 'toggle-assist': if (!canEditRota()) break; toggleAssistShift(t.getAttribute('data-key') || state.adminDay, t.getAttribute('data-type') || 'day', t.getAttribute('data-nurse') || ''); break;
       case 'toggle-nurse': toggleNurse(key, type, id); break;
       case 'override-go': commitOverride(); break;

@@ -4249,3 +4249,7 @@ body.toast-on .install-bar{display:none !important}
 .aslot-slot{font-size:10.5px;opacity:.7;font-weight:600}
 .aslot-name{font-size:12.5px;font-weight:600}
 .pick-row.off{opacity:.4}
+
+/* مجموعات شاشة الحسابات */
+.acc-group{margin-bottom:10px}
+.acc-group-h{font-size:12px;font-weight:700;opacity:.75;margin:6px 2px 6px;display:flex;gap:6px;align-items:center}
