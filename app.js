@@ -504,7 +504,8 @@
     for (var d = 1; d <= mdays; d++) {
       var k = H.key(mi.y, mi.m, d);
       var rec = (state.assistDays || {})[k] || {};
-      var n = (rec[t] || []).length;
+      var sh = rec.ashift || rec;
+      var n = (sh[t] || []).length;
       var ok = req > 0 && n >= req;
       if (ok) met++; else shortN++;
       if (!worst || n < worst.n) worst = { d: d, n: n };
@@ -552,7 +553,7 @@
           var map = {};
           snap.forEach(function (doc) {
             var v = doc.data() || {};
-            map[doc.id] = v.assist || {};
+            map[doc.id] = { assist: v.assist || {}, ashift: v.ashift || {} };
           });
           state.assistDays = map;
           if (state.view === 'home' || state.view === 'dist') render();
@@ -4464,6 +4465,49 @@
 
   /* لوحة العدالة: جدول واحد مرتّب بالساعات، والأطراف أولاً. الحساب كما هو في ledgerRow. */
   var FAIR_ALL = false, FAIR_OPEN = false;
+  /* لوحة العدالة: جدول منفصل للمساعدين — الوردية من ashift، بلا خلط مع أرقام الممرضين */
+  function assistLedgerRow(id, keys) {
+    var hours = 0, nights = 0, fridays = 0, holidays = 0, full24 = 0, shifts = 0;
+    (keys || []).forEach(function (k) {
+      var rec = (state.assistDays || {})[k] || {};
+      var sh = rec.ashift || rec;
+      var onDay = (sh.day || []).indexOf(id) >= 0;
+      var onNight = (sh.night || []).indexOf(id) >= 0;
+      if (onDay) { hours += (SH.day.hours || 12); shifts++; }
+      if (onNight) { hours += (SH.night.hours || 12); nights++; shifts++; }
+      if (onDay && onNight) full24++;
+      if (onDay || onNight) {
+        var dow = H.parseKey(k).getDay();
+        if (dow === 5) fridays++;
+        if (D.HOLIDAYS && D.HOLIDAYS.indexOf(k) >= 0) holidays++;
+      }
+    });
+    return { hours: hours, nights: nights, fridays: fridays, holidays: holidays, full24: full24, shifts: shifts };
+  }
+  function assistFairTable(mk) {
+    var mi = monthInfo();
+    var list = D.ASSISTANTS || [];
+    if (!list.length) return '';
+    var rows = list.map(function (n) { return { n: n, m: assistLedgerRow(n.id, mk) }; });
+    rows.sort(function (a, b) { return b.m.hours - a.m.hours; });
+    var body = rows.map(function (r) {
+      return '<tr><td class="ft-n">' + esc(String(r.n.name || '').split(' ').slice(0, 2).join(' ')) +
+        '<span class="sup-badge">مساعد</span></td>' +
+        '<td class="num ft-h">' + r.m.hours + '</td>' +
+        '<td class="num">' + r.m.nights + '</td>' +
+        '<td class="num">' + r.m.fridays + '</td>' +
+        '<td class="num">' + r.m.holidays + '</td>' +
+        '<td class="num">' + r.m.full24 + '</td></tr>';
+    }).join('');
+    return '<div class="sup-duty-sec">' +
+      '<div class="sec-head" style="margin-top:14px"><span class="sec-title" style="font-size:12.5px">مساعدو التمريض</span>' +
+      '<span class="sec-note">' + MONTH_NAMES[mi.m - 1] + ' ' + mi.y + ' · <span class="num">' + list.length + '</span> مساعد</span></div>' +
+      '<table class="fair-table sup-duty-table"><thead><tr><th>عضو الطاقم</th><th>ساعات</th><th>ليالٍ</th><th>جمع</th><th>أعياد</th><th>24</th></tr></thead>' +
+      '<tbody>' + body + '</tbody></table>' +
+      '<div class="fair-note" style="margin-top:6px">جدول منفصل: مطلوب المساعدين 3 في Long و2 في Night، فساعاتهم لا تُخلط في متوسط الممرضين</div>' +
+      '</div>';
+  }
+
   function fairnessCard() {
     var mi = monthInfo();
     var mk = monthKeysOf(mi.y, mi.m), yk = ytdKeys();
@@ -4502,6 +4546,7 @@
           (FAIR_ALL ? 'عرض الأطراف فقط' : 'عرض الكل (' + rows.length + ')') + '</button>'
         : '') +
       supDutyTable(mk) +
+      assistFairTable(mk) +
       '<button type="button" class="btn btn-ghost btn-block" style="margin-top:6px;min-height:34px;font-size:12px" data-action="fair-toggle">إغلاق</button>' +
       '</div>';
   }
