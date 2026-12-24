@@ -15,6 +15,34 @@
   var _dept = 'قسم التمريض';
   function setDept(n) { if (n) _dept = n; }
 
+  /* ---------- مساعدو التمريض: مجموعة ثانية مستقلة ----------
+     المواضع مرتّبة بالاسم فقط: أول/ثاني/ثالث. لا أدوار جانبية. */
+  var ASSIST_CAP = { day: 3, night: 2 };
+  var ASSIST_SHIFTS = ['day', 'night'];
+  var ASSIST_SLOT_LABELS = {
+    day: ['مساعد أول', 'مساعد ثاني', 'مساعد ثالث'],
+    night: ['مساعد أول', 'مساعد ثاني']
+  };
+  function assistSlotLabel(t, i) {
+    var l = (ASSIST_SLOT_LABELS[t] || [])[i];
+    return l || ('مساعد ' + (i + 1));
+  }
+  /* سلسلة الأكواد: a001–a015 للمساعدين، as001 لمشرفهم. لا تتعارض مع n001–n100 ولا s001–s005. */
+  var ASSIST_ROSTER = [
+    { id: 'a001', code: 'a001', name: 'مساعد ١' }, { id: 'a002', code: 'a002', name: 'مساعد ٢' },
+    { id: 'a003', code: 'a003', name: 'مساعد ٣' }, { id: 'a004', code: 'a004', name: 'مساعد ٤' },
+    { id: 'a005', code: 'a005', name: 'مساعد ٥' }, { id: 'a006', code: 'a006', name: 'مساعد ٦' },
+    { id: 'a007', code: 'a007', name: 'مساعد ٧' }, { id: 'a008', code: 'a008', name: 'مساعد ٨' },
+    { id: 'a009', code: 'a009', name: 'مساعد ٩' }, { id: 'a010', code: 'a010', name: 'مساعد ١٠' },
+    { id: 'a011', code: 'a011', name: 'مساعد ١١' }, { id: 'a012', code: 'a012', name: 'مساعد ١٢' },
+    { id: 'a013', code: 'a013', name: 'مساعد ١٣' }, { id: 'a014', code: 'a014', name: 'مساعد ١٤' },
+    { id: 'a015', code: 'a015', name: 'مساعد ١٥' }
+  ];
+  var ASSIST_SUP = { id: 'as001', code: 'as001', name: 'مشرف المساعدين' };
+  var _assistants = null;
+  function setAssistants(list) { if (list && list.length) _assistants = list; }
+  function assistCap(t) { return ASSIST_CAP[t] || 0; }
+
   /* التوزيع الحالي بيانات تجريبية. يُطفأ هذا العلم عند اعتماد الأسماء والتوزيع الحقيقي. */
   var DEMO = false;
 
@@ -152,6 +180,14 @@
       canTake: canTake
     },
     setStaff: setStaff,
+    setAssistants: setAssistants,
+    get ASSISTANTS() { return _assistants || ASSIST_ROSTER; },
+    ASSIST_CAP: ASSIST_CAP,
+    ASSIST_SHIFTS: ASSIST_SHIFTS,
+    ASSIST_SLOT_LABELS: ASSIST_SLOT_LABELS,
+    assistSlotLabel: assistSlotLabel,
+    ASSIST_SUP: ASSIST_SUP,
+    assistCap: assistCap,
     setDept: setDept,
     get DEPT() { return _dept; },
     get HEAD() { return _head; },

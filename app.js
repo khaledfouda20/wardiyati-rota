@@ -27,6 +27,8 @@
     role: null,
     email: null,
     staff: [],
+    assistants: [],
+    assistDays: {},
     assignments: {},
     dayStatus: {},
     locks: {},
@@ -85,6 +87,10 @@
     for (var i = 0; i < D.STAFF.length; i++) if (D.STAFF[i].id === id) return D.STAFF[i];
     var S = D.SUPERVISORS || [];
     for (var j = 0; j < S.length; j++) if (S[j].id === id) return S[j];
+    /* مشرف المساعدين ومساعدوه: الاسم من ملف الحساب نفسه */
+    if (state && state.me === id && state.myName) return { id: id, name: state.myName, job: '' };
+    var A = D.ASSISTANTS || [];
+    for (var a = 0; a < A.length; a++) if (A[a].id === id) return A[a];
     return { id: id, name: 'غير معروف', job: '' };
   }
   function initials(name) {
@@ -370,7 +376,7 @@
     state.distKey = k;
     return db.collection('dists').doc(k).get().then(function (d) {
       var data = (d.exists && d.data()) || {};
-      state.dist = { rooms: data.rooms || {}, tasks: data.tasks || {}, carried: false };
+      state.dist = { rooms: data.rooms || {}, tasks: data.tasks || {}, carried: false, assist: data.assist || {} };
       if (!Object.keys(state.dist.rooms).length) {
         var steps = [1, 2, 3, 4, 5, 6, 7];
         var chain = Promise.resolve(null);
@@ -413,6 +419,144 @@
     return '';
   }
   /* عضو الطاقم يرى توزيعته وحده: ورديتها ومكانها، ولا شيء عن غيرها. */
+  /* ---------- مساعدو التمريض: الإسناد ----------
+     العدد في D.ASSIST_CAP وأسماء المواضع في D.ASSIST_SLOT_LABELS: تغيير التقسيم بيانات، لا كود. */
+  function assistName(id) {
+    var list = D.ASSISTANTS || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i].name;
+    return id || '';
+  }
+  function assistOf(k, t) {
+    var a = (state.dist && state.dist.assist) || {};
+    return (a[t] || []).filter(Boolean);
+  }
+  function canEditAssist() { return state.role === 'asup' || state.role === 'supervisor'; }
+  function assistCardHTML(k, editable) {
+    var cap = D.ASSIST_CAP || {};
+    var out = '<div class="card assist-card"><div class="sec-head"><span class="sec-title">مساعدو التمريض</span>' +
+      '<span class="sec-note">' + (editable ? 'إسناد مشرف المساعدين' : 'للقراءة فقط') + '</span></div>';
+    (D.ASSIST_SHIFTS || []).forEach(function (t) {
+      var ids = assistOf(k, t), need = cap[t] || 0, slots = '';
+      for (var i = 0; i < need; i++) {
+        var id = ids[i] || '';
+        slots += '<div class="aslot' + (id ? ' on' : '') + '"' +
+          (editable ? ' data-action="assist-slot" data-type="' + t + '" data-id="' + esc(id) + '" role="button" tabindex="0"' : '') + '>' +
+          '<span class="aslot-slot">' + esc(D.assistSlotLabel(t, i)) + '</span>' +
+          '<span class="aslot-name">' + (id ? esc(assistName(id)) : '—') + '</span></div>';
+      }
+      out += '<div class="assist-block"><div class="assist-head">' +
+        '<span class="pill t-' + t + '" style="width:26px;flex:0 0 26px">' + SH[t].short + '</span>' +
+        '<span class="assist-t">' + SH[t].label + '</span>' +
+        '<span class="assist-n num">' + ids.length + ' / ' + need + '</span></div>' +
+        '<div class="assist-slots">' + slots + '</div></div>';
+    });
+    return out + '</div>';
+  }
+  function openAssistSheet(k, t, curId) {
+    var ids = assistOf(k, t);
+    var body = '';
+    if (curId) {
+      body += '<button type="button" class="btn btn-ghost btn-block" style="margin-bottom:8px" data-action="assist-remove" data-key="' + k + '" data-type="' + t + '" data-id="' + esc(curId) + '">إزالة من هذه الوردية</button>';
+    }
+    body += '<div class="gate-lbl">' + (curId ? 'تبديل المساعد' : 'اختيار مساعد') + '</div>' +
+      (D.ASSISTANTS || []).map(function (a) {
+        var taken = ids.indexOf(a.id) >= 0 && a.id !== curId;
+        return '<button type="button" class="pick-row' + (taken ? ' off' : '') + '"' + (taken ? ' disabled' : '') +
+          ' data-action="assist-set" data-key="' + k + '" data-type="' + t + '" data-id="' + esc(a.id) + '"' +
+          (curId ? ' data-cur="' + esc(curId) + '"' : '') + '>' +
+          '<span class="pick-main"><span class="pick-t">' + esc(a.name) + '</span>' +
+          '<span class="pick-s num">' + esc(a.code || a.id) + '</span></span></button>';
+      }).join('');
+    openSheet(sheetHead('مساعدو التمريض', fmtLong(k) + ' · ' + SH[t].label) + body);
+  }
+  function writeAssist(k, t, ids) {
+    var cur = (state.dist && state.dist.assist) || {};
+    var next = { day: (cur.day || []).slice(), night: (cur.night || []).slice() };
+    next[t] = ids;
+    return db.collection('dists').doc(k).set({ assist: next }, { merge: true }).then(function () {
+      if (!state.dist) state.dist = { rooms: {}, tasks: {}, assist: {} };
+      state.dist.assist = next;
+      renderDist();
+      toast('حُفظ إسناد المساعدين');
+    }).catch(function (e) {
+      if (window.console) console.error(e);
+      toast('تعذّر الحفظ');
+    });
+  }
+  function saveAssistSlot(k, t, id, cur) {
+    var ids = assistOf(k, t).slice();
+    if (cur) { var i = ids.indexOf(cur); if (i >= 0) ids.splice(i, 1); }
+    if (id && ids.indexOf(id) < 0) ids.push(id);
+    writeAssist(k, t, ids);
+  }
+  /* شارت المساعدين: نفس شكل شارت الشهر، عمود لكل يوم بعدد المساعدين مقابل المطلوب */
+  function assistNeed() {
+    var n = 0;
+    (D.ASSIST_SHIFTS || []).forEach(function (t) { n += (D.ASSIST_CAP || {})[t] || 0; });
+    return n;
+  }
+  function assistShiftGroup(t, tk, mi, mdays) {
+    var req = (D.ASSIST_CAP || {})[t] || 0;
+    var label = SH[t].label;
+    var bars = '', met = 0, shortN = 0, worst = null;
+    for (var d = 1; d <= mdays; d++) {
+      var k = H.key(mi.y, mi.m, d);
+      var rec = (state.assistDays || {})[k] || {};
+      var n = (rec[t] || []).length;
+      var ok = req > 0 && n >= req;
+      if (ok) met++; else shortN++;
+      if (!worst || n < worst.n) worst = { d: d, n: n };
+      var miss = Math.max(0, req - n);
+      bars += '<button type="button" class="mcol' + (ok ? ' met' : ' short') + (k === tk ? ' t-today' : '') +
+        '" data-action="open-day" data-key="' + k + '" aria-label="' + fmtLong(k) + ' — ' + label + ' — ' + n + ' من ' + req +
+        (miss ? ' — فاضل ' + miss : '') + '">' +
+        '<span class="mcol-plot"><span class="mcol-v">' +
+          '<span class="mcol-n num">' + n + '</span>' +
+          '<span class="mbar-fill" style="height:' + Math.max(3, Math.round((req ? Math.min(1, n / req) : 0) * 42)) + 'px"></span>' +
+        '</span></span>' +
+        '<span class="mcol-d num">' + d + '</span>' +
+        (miss ? '<span class="mcol-m"><i>فاضل</i><b class="num">' + miss + '</b></span>'
+              : '<span class="mcol-m met"><b>مكتمل</b></span>') + '</button>';
+    }
+    return '<div class="mgrp">' +
+      '<div class="mhead"><span class="pill t-' + t + '" style="width:24px;flex:0 0 24px;font-size:11px">' + SH[t].short + '</span>' +
+      '<span class="mhead-t">' + label + '</span>' +
+      '<span class="mhead-n">المطلوب <b class="num">' + req + '</b></span></div>' +
+      '<div class="mwrap"><div class="mscroll"><div class="mtrack" style="width:' + (mdays * 46 + (mdays - 1) * 2) + 'px">' +
+        '<div class="mchart">' + bars + '</div></div></div></div>' +
+      '<div class="msum"><b class="num">' + met + '</b> يوم مكتمل · <b class="num">' + shortN + '</b> يوم ناقص' +
+      ' · المطلوب <b class="num">' + req + '</b> في وردية ' + label + '</div></div>';
+  }
+  function assistMonthChart() {
+    var tk = todayKey(), mi = monthInfo(), mdays = monthDays();
+    var groups = '';
+    (D.ASSIST_SHIFTS || []).forEach(function (t) { groups += assistShiftGroup(t, tk, mi, mdays); });
+    return '<div class="card" id="assistChart"><div class="sec-head"><span class="sec-title">مساعدو التمريض</span>' +
+      '<span class="sec-note"><span class="mscroll-hint">اسحب ←</span> · لكل وردية على حدة</span></div>' +
+      groups + '</div>';
+  }
+  /* اشتراك شهر واحد على توزيعات المساعدين — للشارت فقط */
+  var assistSub = false;
+  function subscribeAssistMonth() {
+    if (assistSub) return;
+    assistSub = true;
+    var mi = monthInfo(), mdays = monthDays();
+    var from = H.key(mi.y, mi.m, 1), to = H.key(mi.y, mi.m, mdays);
+    try {
+      db.collection('dists')
+        .where(firebase.firestore.FieldPath.documentId(), '>=', from)
+        .where(firebase.firestore.FieldPath.documentId(), '<=', to)
+        .onSnapshot(function (snap) {
+          var map = {};
+          snap.forEach(function (doc) {
+            var v = doc.data() || {};
+            map[doc.id] = v.assist || {};
+          });
+          state.assistDays = map;
+          if (state.view === 'home' || state.view === 'dist') render();
+        }, function (e) { if (window.console) console.error(e); });
+    } catch (e) { if (window.console) console.error(e); }
+  }
   function renderDistMine(k) {
     var el = document.getElementById('view-dist');
     if (!el) return;
@@ -456,11 +600,20 @@
       '<div class="card"><div class="sec-head"><span class="sec-title">ورديتك</span></div>' + shiftHTML + '</div>' +
       '<div class="card"><div class="sec-head"><span class="sec-title">مكانك اليوم</span></div>' +
         '<div class="c-cases">' + placeHTML + '</div></div>' +
+      ((types.length || state.role === 'asup' || state.role === 'assistant') ? assistCardHTML(k, canEditAssist()) : '') +
       '</div>';
   }
 
   function renderDist() {
     var k = distKey();
+    if (state.role === 'asup') {
+      var abox = document.getElementById('view-dist');
+      if (abox) abox.innerHTML = '<div class="dist-wrap">' +
+        '<div class="dist-date"><div class="dist-date-mid"><div class="dist-date-t">' + fmtLong(k) + '</div>' +
+        '<div class="dist-date-s">توزيع مساعدي التمريض</div></div></div>' +
+        assistCardHTML(k, true) + '</div>';
+      return;
+    }
     if (state.role !== 'head' && state.role !== 'supervisor') { renderDistMine(k); return; }
     var canEdit = (state.role === 'head' || state.role === 'supervisor') && k >= todayKey();
     var rooms = (state.dist && state.dist.rooms) || {};
@@ -508,6 +661,7 @@
           : '') +
       '</div>' +
       '<div class="room-strip">' + strip + '</div>' +
+      assistCardHTML(k, canEditAssist()) +
       (rows ? '<table class="dist-table"><thead><tr><th>عضو الطاقم</th><th>الوردية</th><th>الحالات</th>' +
         (canEdit ? '<th></th>' : '') + '</tr></thead><tbody>' + rows + '</tbody></table>'
         : '<div class="dist-row one"><div class="dist-main" style="width:100%"><div class="dist-empty">لا يوجد توزيع ورديات لهذا اليوم بعد.</div></div></div>') +
@@ -1095,6 +1249,7 @@
         '<span class="sec-note">الضغط على العمود يفتح اليوم</span></div>' +
         '<div class="dash-chart">' + chart + '</div></div>' +
 
+      assistMonthChart() +
       monthChartHTML(tk) +
       '<div class="card"><div class="sec-head"><span class="sec-title">تغطية ' + MONTH_NAMES[mi.m - 1] + ' ' + mi.y + '</span>' +
         '<span class="sec-note"><span class="num">' + full + '</span> يوم مكتمل</span></div>' +
@@ -1719,6 +1874,76 @@
 
   /* أربع كتل قابلة للطي: كل واحدة تعرض العدد والمطلوب وأسماء من عليها،
      ثم صفوفاً واضحة للإسناد والإزالة، وبعدها الباقي في صفوف واسعة باسم وكود وساعات الأسبوع. */
+  /* ---------- مساعدو التمريض: إسناد الوردية في إعداد التوزيع ----------
+     منفصل عن مواضع المساعدين (assist): ده مين على الوردية، وده دوره في الموضع. */
+  function ashiftOf() {
+    var a = state.ashift || {};
+    return { day: (a.day || []).slice(), night: (a.night || []).slice() };
+  }
+  function loadAshift(k) {
+    state.ashiftKey = k;
+    return db.collection('dists').doc(k).get().then(function (doc) {
+      var v = (doc.exists && doc.data()) || {};
+      var a = v.ashift || {};
+      state.ashift = { day: (a.day || []).slice(), night: (a.night || []).slice() };
+      var box = document.getElementById('assistBlocks');
+      if (box && state.adminDay === k) box.innerHTML = assistBlocksHTML(k);
+    }).catch(function (e) { if (window.console) console.error(e); });
+  }
+  function toggleAssistShift(k, t, id) {
+    var cur = ashiftOf();
+    var i = cur[t].indexOf(id);
+    if (i >= 0) cur[t].splice(i, 1); else cur[t].push(id);
+    return db.collection('dists').doc(k).set({ ashift: cur }, { merge: true }).then(function () {
+      state.ashift = cur;
+      var box = document.getElementById('assistBlocks');
+      if (box) box.innerHTML = assistBlocksHTML(k);
+      toast(i >= 0 ? 'أُزيل من وردية المساعدين' : 'أُضيف إلى وردية المساعدين');
+    }).catch(function (e) {
+      if (window.console) console.error(e);
+      toast('تعذّر الحفظ');
+    });
+  }
+  function assistBlocksHTML(sel) {
+    var aq = (state.adminQ || '').trim().toLowerCase();
+    var cur = ashiftOf();
+    var pool = (D.ASSISTANTS || []);
+    var matchA = function (n) {
+      if (!aq) return true;
+      return String(n.name || '').indexOf(aq) !== -1 || String(n.code || '').toLowerCase().indexOf(aq) !== -1;
+    };
+    return (D.ASSIST_SHIFTS || []).map(function (t) {
+      var list = cur[t] || [];
+      var need = (D.ASSIST_CAP || {})[t] || 0;
+      var okCls = list.length >= need ? 'ok' : 'short';
+      var assigned = list.map(function (id) { return { id: id, name: assistName(id) }; });
+      var free = pool.filter(function (n) { return list.indexOf(n.id) === -1 && matchA(n); });
+      var shown = aq ? assigned.filter(matchA) : assigned;
+      var rows = shown.map(function (n) {
+        return '<button type="button" class="an-row on t-' + t + '" data-action="toggle-assist" data-key="' + sel +
+          '" data-type="' + t + '" data-nurse="' + esc(n.id) + '" aria-pressed="true">' +
+          '<span class="an-name">' + esc(n.name) + '</span>' +
+          '<span class="an-code num">' + esc(n.id) + '</span>' +
+          '<span class="an-x" aria-hidden="true">✕</span></button>';
+      }).join('');
+      var freeRows = free.map(function (n) {
+        return '<button type="button" class="an-row" data-action="toggle-assist" data-key="' + sel +
+          '" data-type="' + t + '" data-nurse="' + esc(n.id) + '" aria-pressed="false">' +
+          '<span class="an-name">' + esc(n.name) + '</span>' +
+          '<span class="an-code num">' + esc(n.code || n.id) + '</span></button>';
+      }).join('');
+      return '<div class="shift-block ' + t + ' open">' +
+        '<div class="sb-head" style="cursor:default">' +
+          '<span class="sb-badge ' + t + '">' + SH[t].short + '</span>' +
+          '<span class="sb-tx"><span class="sb-name">' + SH[t].label + '</span>' +
+            '<span class="sb-time num">' + timeLabel(t).replace(' – ', '–') + (SH[t].overnight ? '<sup class="sb-plus">+1</sup>' : '') + '</span></span>' +
+          '<span class="sb-count ' + okCls + ' num">' + list.length + ' / ' + need + '</span>' +
+        '</div>' +
+        '<div class="an-grid">' + (rows || '') + freeRows + '</div>' +
+      '</div>';
+    }).join('');
+  }
+
   function adminBlocksHTML(sel) {
     var day = dayOf(sel);
     var aq = (state.adminQ || '').trim().toLowerCase();
@@ -1812,13 +2037,19 @@
         '<div class="search-row"><input class="f-in" id="adminSearch" type="search" placeholder="بحث بالاسم أو الكود للإضافة…" value="' + esc(state.adminQ || '') + '">' +
         '<div class="small muted" style="margin:6px 2px 0">الضغط على الاسم يضيفه أو يزيله · <b class="num">' + D.STAFF.length + '</b> عضو</div></div>' +
         '<div id="adminBlocks">' + adminBlocksHTML(sel) + '</div>' +
+        '<div class="sec-head" style="margin-top:14px"><span class="sec-title">مساعدو التمريض</span>' +
+        '<span class="sec-note"><span class="num">' + (D.ASSISTANTS || []).length + '</span> مساعد · المطلوب 3 في Long و2 في Night</span></div>' +
+        '<div id="assistBlocks">' + assistBlocksHTML(sel) + '</div>' +
       '</div>';
+    loadAshift(sel);
     var ai = $('#adminSearch');
     if (ai) {
       ai.addEventListener('input', function () {
         state.adminQ = ai.value;
         var box = $('#adminBlocks');
         if (box) box.innerHTML = adminBlocksHTML(state.adminDay);
+        var abx = $('#assistBlocks');
+        if (abx) abx.innerHTML = assistBlocksHTML(state.adminDay);
         else renderAdminSup();
       });
     }
@@ -1879,6 +2110,9 @@
         '<div class="search-row"><input class="f-in" id="adminSearch" type="search" placeholder="بحث بالاسم أو الكود للإضافة…" value="' + esc(state.adminQ || '') + '">' +
         '<div class="small muted" style="margin:6px 2px 0">الضغط على الاسم يضيفه أو يزيله · <b class="num">' + D.STAFF.length + '</b> عضو</div></div>' +
         '<div id="adminBlocks">' + blocks + '</div>' +
+        '<div class="sec-head" style="margin-top:14px"><span class="sec-title">مساعدو التمريض</span>' +
+        '<span class="sec-note"><span class="num">' + (D.ASSISTANTS || []).length + '</span> مساعد · المطلوب 3 في Long و2 في Night</span></div>' +
+        '<div id="assistBlocks">' + assistBlocksHTML(sel) + '</div>' +
       '</div>' +
       '<div class="publish-bar">' +
         '<span class="publish-note">' +
@@ -1888,12 +2122,15 @@
         '<button type="button" class="btn btn-primary" data-action="publish-day"' + (dirty ? '' : ' disabled') + '>نشر</button>' +
       '</div>';
 
+    loadAshift(sel);
     var ai = $('#adminSearch');
     if (ai) {
       ai.addEventListener('input', function () {
         state.adminQ = ai.value;
         var box = $('#adminBlocks');
         if (box) box.innerHTML = adminBlocksHTML(state.adminDay);
+        var abx = $('#assistBlocks');
+        if (abx) abx.innerHTML = assistBlocksHTML(state.adminDay);
         else renderAdmin();
       });
     }
@@ -3956,10 +4193,13 @@
       case 'month-next':
         if (state.monthIdx < D.MONTHS.length - 1) { state.monthIdx++; render(); window.scrollTo(0, 0); }
         break;
-      case 'open-day': openDay(key); break;
+      case 'open-day': if (state.role === 'asup') break; openDay(key); break;
       case 'dist-prev': state.distDate = H.shiftKey(distKey(), -1); loadDist(); break;
       case 'dist-next': state.distDate = H.shiftKey(distKey(), 1); loadDist(); break;
-      case 'room-edit': openRoomEdit(t.getAttribute('data-room') || ''); break;
+      case 'assist-slot': openAssistSheet(t.getAttribute('data-key') || distKey(), t.getAttribute('data-type') || 'day', t.getAttribute('data-id') || ''); break;
+      case 'assist-set': closeSheet(); saveAssistSlot(t.getAttribute('data-key') || distKey(), t.getAttribute('data-type') || 'day', t.getAttribute('data-id') || '', t.getAttribute('data-cur') || ''); break;
+      case 'assist-remove': closeSheet(); saveAssistSlot(t.getAttribute('data-key') || distKey(), t.getAttribute('data-type') || 'day', '', t.getAttribute('data-id') || ''); break;
+      case 'room-edit': if (state.role === 'asup') break; openRoomEdit(t.getAttribute('data-room') || ''); break;
       case 'room-pick': saveRoom(t.getAttribute('data-room') || '', t.getAttribute('data-nurse') || ''); break;
       case 'room-clear': saveRoom(t.getAttribute('data-room') || '', ''); break;
       case 'slot-take': { saveRoom(t.getAttribute('data-slot') || '', t.getAttribute('data-nurse') || '', undefined); break; }
@@ -3993,6 +4233,7 @@
       case 'cancel-approve': approveCancel(id); break;
       case 'cancel-reject': rejectCancel(id); break;
       case 'cancel-withdraw': withdrawCancel(id); break;
+      case 'toggle-assist': if (!canEditRota()) break; toggleAssistShift(t.getAttribute('data-key') || state.adminDay, t.getAttribute('data-type') || 'day', t.getAttribute('data-nurse') || ''); break;
       case 'toggle-nurse': toggleNurse(key, type, id); break;
       case 'override-go': commitOverride(); break;
       case 'override-cancel': state.pendingOverride = null; closeSheet(); break;
@@ -4275,6 +4516,25 @@
     });
   }
 
+  /* مشرف المساعدين: يرى التوزيعة (كارت المساعدين) وحسابه فقط */
+  function asupChrome() {
+    var allowedViews = ['dist', 'account'];
+    ['wish', 'dept', 'swap', 'chat', 'pen', 'admin', 'staff', 'home'].forEach(function (v) {
+      var el = document.getElementById('view-' + v);
+      if (el && v !== 'home') el.innerHTML = '';
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.tab[data-tab]'), function (b) {
+      var t = b.getAttribute('data-tab');
+      var ok = ['dist', 'account'].indexOf(t) >= 0;
+      if (ok) b.style.removeProperty('display'); else b.style.setProperty('display', 'none', 'important');
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-view]'), function (b) {
+      var v = b.getAttribute('data-view');
+      if (['dist', 'account'].indexOf(v) < 0) b.style.setProperty('display', 'none', 'important');
+    });
+    if (['dist', 'account'].indexOf(state.view) < 0) state.view = 'dist';
+  }
+
   function syncTabs() {
     var at = document.querySelector('.tab[data-tab="admin"]');
     if (!at) return;
@@ -4286,6 +4546,7 @@
   function render() {
     try { syncTabs(); } catch (e) { }
     if (!state.me) return;
+    if (state.role === 'asup') { try { asupChrome(); } catch (e) { } }
 
     $$('.tab').forEach(function (b) {
       var tabName = b.getAttribute('data-tab');
@@ -5807,19 +6068,23 @@
   /* ---------- تحميل البيانات ---------- */
   function subscribeAll() {
     db.collection(STAFF).onSnapshot(function (snap) {
-      var head = null, list = [], sups = [];
+      var head = null, list = [], sups = [], assist = [];
       snap.forEach(function (doc) {
         var v = doc.data();
         v.id = doc.id;
         v.name = neutralName(v.name, v.code || v.id);
         if (v.role === 'head') head = v;
         else if (v.role === 'supervisor') sups.push(v);
+        else if (v.role === 'assistant') assist.push(v);
+        else if (v.role === 'asup') { }
         else list.push(v);
       });
       list.sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
       sups.sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
       if (!head) head = { id: 'head', name: 'إدارة التمريض', job: 'إدارة التمريض', role: 'head' };
       D.setStaff(head, list, sups);
+      D.setAssistants(assist);
+      state.assistants = assist;
       state.staff = list;
       state.supervisors = sups;
       render();
@@ -5944,7 +6209,11 @@
 
   function finishAuth(prof) {
     state.me = prof.nurseId;
-    state.role = prof.role === 'head' ? 'head' : (prof.role === 'supervisor' ? 'supervisor' : 'nurse');
+    state.myName = prof.name || '';
+    state.role = prof.role === 'head' ? 'head'
+      : (prof.role === 'supervisor' ? 'supervisor'
+      : (prof.role === 'assistant' ? 'assistant'
+      : (prof.role === 'asup' ? 'asup' : 'nurse')));
     state.view = 'home';
     showApp();
     loadDeptSettings();
@@ -5953,6 +6222,7 @@
     subscribeDms();
     subscribePenalties();
     subscribeNotifs();
+    subscribeAssistMonth();
     render();
     cacheProfile(state.uid, prof);
   }
