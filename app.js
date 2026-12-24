@@ -2486,6 +2486,7 @@
       '</div>' +
       '<div class="acct-rows">' +
         acctRow('الاسم الظاهر', esc(me.name), 'edit-own-name', 'تعديل') +
+        ((isHead || isSup) ? acctRow('اسم المستخدم (كود الدخول)', '<b class="num">' + esc(myCode) + '</b>', 'edit-own-code', 'تعديل') : '') +
         acctRow('كلمة المرور', '••••••••', 'change-pass', 'تغيير') +
         acctRow('رغباتي هذا الشهر', esc(myWishText()), 'go-wish', myWishes.length ? 'عرض' : 'تحديد') +
         acctRow('تقويم هاتفي', 'تنزيل الورديات مع تنبيه قبلها', 'ics-open', 'خيارات') +
@@ -3124,6 +3125,51 @@
     db.collection(STAFF).doc(state.me).set({ name: name }, { merge: true }).then(function () {
       closeSheet();
       toast('تم تحديث اسمك');
+    }).catch(function (e) {
+      if (window.console) console.error(e);
+      if (btn) { btn.disabled = false; btn.textContent = 'حفظ'; }
+      ownErr('تعذّر الحفظ — يُرجى إعادة المحاولة');
+    });
+  }
+
+  /* ---------- حسابي: اسم المستخدم (كود الدخول) ---------- */
+  function canOwnCode() { return state.role === 'head' || state.role === 'supervisor'; }
+
+  function openOwnCode() {
+    if (!canOwnCode()) return;
+    var me = nurseById(state.me);
+    var cur = String(me.code || state.me);
+    openSheet(sheetHead('اسم المستخدم', 'كود الدخول عند تسجيل الدخول') +
+      '<label class="gate-lbl" for="ownCode">كود الدخول</label>' +
+      '<input class="gate-in num" id="ownCode" type="text" value="' + esc(cur) + '" autocapitalize="off" autocorrect="off" spellcheck="false">' +
+      '<div class="small muted" style="margin:-6px 2px 12px">حروف إنجليزية صغيرة وأرقام فقط، من 3 إلى 20. تغيير الكود يغيّر ما يُكتب عند الدخول، ولا يغيّر كلمة المرور.</div>' +
+      '<div class="gate-err" id="ownErr" hidden></div>' +
+      '<button type="button" class="btn btn-primary btn-block" data-action="save-own-code">حفظ</button>');
+  }
+
+  function saveOwnCode() {
+    if (!canOwnCode()) return;
+    var el = $('#ownCode');
+    if (!el) return;
+    var code = (el.value || '').trim().toLowerCase().replace(/\s+/g, '');
+    if (!/^[a-z0-9]{3,20}$/.test(code)) { ownErr('الكود: من 3 إلى 20 حرفاً إنجليزياً صغيراً أو رقماً'); return; }
+    var me = nurseById(state.me);
+    var oldCode = String(me.code || state.me);
+    if (code === oldCode) { ownErr('هذا هو كودك الحالي'); return; }
+    var clash = D.STAFF.concat([D.HEAD]).filter(function (x) { return x.id !== state.me && String(x.code || '') === code; });
+    if (clash.length) { ownErr('هذا الكود مستخدم بالفعل'); return; }
+    var email = me.email || (oldCode + '@rota.local');
+    var batch = db.batch();
+    batch.set(db.collection(STAFF).doc(state.me), { code: code }, { merge: true });
+    batch.set(db.collection('codes').doc(code), { email: email, staffId: state.me }, { merge: true });
+    batch.delete(db.collection('codes').doc(oldCode));
+    var btn = $('[data-action="save-own-code"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'جارٍ الحفظ…'; }
+    batch.commit().then(function () {
+      me.code = code;
+      closeSheet();
+      toast('تم تحديث اسم المستخدم — استخدمي الكود الجديد عند الدخول');
+      openAccount();
     }).catch(function (e) {
       if (window.console) console.error(e);
       if (btn) { btn.disabled = false; btn.textContent = 'حفظ'; }
@@ -4238,6 +4284,8 @@
       case 'toggle-theme': { var curT = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light'; window.__setTheme(curT); toast(curT === 'light' ? 'الوضع الفاتح' : 'الوضع الداكن'); break; }
       case 'change-pass': openOwnPass(); break;
       case 'edit-own-name': openOwnName(); break;
+      case 'edit-own-code': openOwnCode(); break;
+      case 'save-own-code': saveOwnCode(); break;
       case 'save-own-name': saveOwnName(); break;
       case 'save-own-pass': saveOwnPass(); break;
       case 'edit-dept': openDeptName(); break;
