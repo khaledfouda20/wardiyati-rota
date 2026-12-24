@@ -39,8 +39,8 @@
     { id: 'a015', code: 'a015', name: 'مساعد ١٥' }
   ];
   var ASSIST_SUP = { id: 'as001', code: 'as001', name: 'مشرف المساعدين' };
-  var _assistants = null;
-  function setAssistants(list) { if (list && list.length) _assistants = list; }
+  var _assistants = null, _asups = [];
+  function setAssistants(list, sups) { if (list && list.length) _assistants = list; if (sups) _asups = sups; }
   function assistCap(t) { return ASSIST_CAP[t] || 0; }
 
   /* التوزيع الحالي بيانات تجريبية. يُطفأ هذا العلم عند اعتماد الأسماء والتوزيع الحقيقي. */
@@ -181,6 +181,7 @@
     },
     setStaff: setStaff,
     setAssistants: setAssistants,
+    get ASUPS() { return _asups; },
     get ASSISTANTS() { return _assistants || ASSIST_ROSTER; },
     ASSIST_CAP: ASSIST_CAP,
     ASSIST_SHIFTS: ASSIST_SHIFTS,

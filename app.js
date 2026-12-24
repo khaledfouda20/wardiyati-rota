@@ -91,6 +91,8 @@
     if (state && state.me === id && state.myName) return { id: id, name: state.myName, job: '' };
     var A = D.ASSISTANTS || [];
     for (var a = 0; a < A.length; a++) if (A[a].id === id) return A[a];
+    var U = D.ASUPS || [];
+    for (var u = 0; u < U.length; u++) if (U[u].id === id) return U[u];
     return { id: id, name: 'غير معروف', job: '' };
   }
   function initials(name) {
@@ -2776,6 +2778,32 @@
     return c;
   }
 
+  /* مساعدو التمريض ومشرفهم: نفس صفوف الفريق ونفس أدوات الحساب */
+  function assistStaffRows(people, badge, canEdit, q) {
+    return people.filter(function (n) {
+      if (!q) return true;
+      return String(n.name || '').indexOf(q) !== -1 || String(n.code || n.id).toLowerCase().indexOf(q.toLowerCase()) !== -1;
+    }).map(function (n) {
+      var inner = '<span class="pa">' + initials(n.name || '') + '</span>' +
+        '<span class="pick-main"><span class="pick-t">' + esc(n.name || '') +
+        '<span class="sup-badge">' + badge + '</span></span>' +
+        '<span class="pick-s"><span class="num">' + esc(n.code || n.id) + '</span></span></span>';
+      return canEdit
+        ? '<button type="button" class="pick-row" data-action="edit-staff" data-id="' + esc(n.id) + '">' + inner + '</button>'
+        : '<div class="pick-row" style="cursor:default">' + inner + '</div>';
+    }).join('');
+  }
+  function assistStaffCard(canEdit, q) {
+    var list = D.ASSISTANTS || [], sups = D.ASUPS || [];
+    var rows = assistStaffRows(list, 'مساعد', canEdit, q);
+    var srows = assistStaffRows(sups, 'مشرف مساعدين', canEdit, q);
+    if (!rows && !srows) return '';
+    return '<div class="card"><div class="sec-head"><span class="sec-title">مساعدو التمريض</span>' +
+      '<span class="sec-note"><span class="num">' + list.length + '</span> مساعد</span></div>' +
+      (rows || '<div class="empty-state"><b>لا نتيجة</b></div>') + '</div>' +
+      (srows ? '<div class="card"><div class="sec-head"><span class="sec-title">مشرف المساعدين</span></div>' + srows + '</div>' : '');
+  }
+
   function renderStaff() {
     if (state.role !== 'head' && state.role !== 'supervisor') { $('#view-staff').innerHTML = ''; return; }
     var canEdit = state.role === 'head';
@@ -2830,7 +2858,8 @@
     $('#view-staff').innerHTML = demoNote() + head +
       '<div class="card"><div class="sec-head"><span class="sec-title">القائمة</span>' +
       '<span class="sec-note">' + (canEdit ? 'الضغط على الاسم يفتح التعديل' : 'قائمة القسم') + '</span></div>' +
-      (rows || '<div class="empty-state"><b>لا نتيجة</b>يمكن البحث بجزء من الاسم أو الكود</div>') + '</div>';
+      (rows || '<div class="empty-state"><b>لا نتيجة</b>يمكن البحث بجزء من الاسم أو الكود</div>') + '</div>' +
+      assistStaffCard(canEdit, q);
 
     var si = $('#staffSearch');
     if (si) {
@@ -6068,7 +6097,7 @@
   /* ---------- تحميل البيانات ---------- */
   function subscribeAll() {
     db.collection(STAFF).onSnapshot(function (snap) {
-      var head = null, list = [], sups = [], assist = [];
+      var head = null, list = [], sups = [], assist = [], asups = [];
       snap.forEach(function (doc) {
         var v = doc.data();
         v.id = doc.id;
@@ -6076,14 +6105,14 @@
         if (v.role === 'head') head = v;
         else if (v.role === 'supervisor') sups.push(v);
         else if (v.role === 'assistant') assist.push(v);
-        else if (v.role === 'asup') { }
+        else if (v.role === 'asup') asups.push(v);
         else list.push(v);
       });
       list.sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
       sups.sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
       if (!head) head = { id: 'head', name: 'إدارة التمريض', job: 'إدارة التمريض', role: 'head' };
       D.setStaff(head, list, sups);
-      D.setAssistants(assist);
+      D.setAssistants(assist, asups);
       state.assistants = assist;
       state.staff = list;
       state.supervisors = sups;
