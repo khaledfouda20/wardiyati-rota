@@ -15,7 +15,13 @@
 <meta name="apple-mobile-web-app-title" content="عندنا شفت">
 
 <title>عندنا شفت – قسم التمريض</title>
-<link rel="stylesheet" href="styles.css?v=150">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://firestore.googleapis.com">
+<link rel="preconnect" href="https://identitytoolkit.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap"></noscript>
+<link rel="stylesheet" href="styles.css?v=151">
 </head>
 <body>
 
@@ -213,13 +219,37 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="data.js?v=23"></script>
 <script>window.PUSH_APP_ID="";</script>
-  <script src="app.js?v=152"></script>
+  <script src="app.js?v=154"></script>
 <script>
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', function () {
     navigator.serviceWorker.register('sw.js').catch(function () { });
   });
 }
+</script>
+<script>
+/* حرس التشغيل: لو التطبيق ما اشتغلش خلال 6 ثواني، نعرض رسالة بدل شاشة بيضا */
+(function () {
+  if (window.__wdBooted !== true) window.__wdBooted = false;
+  setTimeout(function () {
+    if (window.__wdBooted) return;
+    var d = document.getElementById('bootFail');
+    if (d) return;
+    d = document.createElement('div');
+    d.id = 'bootFail';
+    d.setAttribute('role', 'alert');
+    d.style.cssText = 'position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;gap:14px;' +
+      'align-items:center;justify-content:center;padding:28px;text-align:center;background:#0b1428;color:#eaf0ff;' +
+      'font:600 15px/1.7 system-ui,-apple-system,"Segoe UI",sans-serif';
+    d.innerHTML = '<div style="font-size:17px;font-weight:800">التطبيق ما فتحش</div>' +
+      '<div style="opacity:.85">غالبًا النت واقف والتطبيق لسه ما نزّلش نسخته على الجهاز. جرّب تاني بعد ما الشبكة ترجع.</div>' +
+      '<button id="bootRetry" style="border:0;border-radius:12px;padding:12px 22px;font:inherit;font-weight:800;' +
+      'background:linear-gradient(120deg,#93a9ff,#b79cf0);color:#0b1728">إعادة المحاولة</button>';
+    document.body.appendChild(d);
+    var btn = document.getElementById('bootRetry');
+    if (btn) btn.onclick = function () { location.reload(); };
+  }, 6000);
+})();
 </script>
 </body>
 </html>

@@ -560,7 +560,7 @@
     }).join('');
     openSheet(sheetHead((isTask ? 'مهمة ' : 'غرفة ') + room, fmtLong(k)) +
       (isTask ? '<div class="dist-empty" style="margin-bottom:8px">تُسند لعضو واحد فقط، وتُقفل بعد الإسناد.</div>' :
-      '<label class="gate-lbl">اسم المستلم منه (لليلي)</label>' +
+      '<label class="gate-lbl">اسم المستلم منه (Night)</label>' +
       '<input class="gate-in" id="roomFrom" value="' + esc(rec.from || '') + '" placeholder="الاسم">' +
       '<button type="button" class="btn btn-primary btn-block" style="margin:10px 0" data-action="room-save-from" data-room="' + esc(room) + '">حفظ اسم المستلم منه</button>') +
       '<button type="button" class="btn btn-ghost btn-block" style="margin-bottom:10px" data-action="room-clear" data-room="' + esc(room) + '">إفراغ الغرفة</button>' +
@@ -654,6 +654,9 @@
     };
   })();
 
+  /* التطبيق اشتغل فعلاً — يوقف حرس الشاشة البيضا */
+  window.__wdBooted = true;
+
   /* ---------- خلفية متحركة بسيطة ---------- */
   (function () {
     var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -708,7 +711,7 @@
       if (isLocked(k)) inner += '<span class="lockglyph" aria-hidden="true">🔒</span>';
       for (var tj = 0; tj < types.length; tj++) inner += pill(types[tj]);
       if (types.length > 1) inner += '<span class="dupm">×2</span>';
-      if (dutyT) inner += '<span class="duty-pill" title="إشراف الوردية">' + (dutyT === 'night' ? 'م·ل' : 'م·ن') + '</span>';
+      if (dutyT) inner += '<span class="duty-pill" title="إشراف الوردية">' + 'م·' + SH[dutyT].short + '</span>';
       cells += '<button type="button" class="' + cls + '" data-action="open-day" data-key="' + k +
         '" aria-label="' + fmtLong(k) + (type ? ' — وردية ' + SH[type].label : '') +
         (dutyT ? ' — إشراف الوردية ' + SH[dutyT].label : '') + '">' + inner + '</button>';
@@ -748,8 +751,8 @@
 
     var html = demoNote() + headNote + legend() +
       '<div class="stats">' +
-        '<div class="stat t-day"><div class="stat-num num">' + counts.day + '</div><div class="stat-lbl">نهاري</div></div>' +
-        '<div class="stat t-night"><div class="stat-num num">' + counts.night + '</div><div class="stat-lbl">ليلي</div></div>' +
+        '<div class="stat t-day"><div class="stat-num num">' + counts.day + '</div><div class="stat-lbl">Long</div></div>' +
+        '<div class="stat t-night"><div class="stat-num num">' + counts.night + '</div><div class="stat-lbl">Night</div></div>' +
         '<div class="stat"><div class="stat-num num">' + hours + '</div><div class="stat-lbl">ساعات</div></div>' +
         (state.role === 'supervisor'
           ? '<div class="stat t-duty"><div class="stat-num num">' + dutyCount + '</div><div class="stat-lbl">إشراف الوردية</div></div>'
@@ -916,7 +919,7 @@
   /* شارت الشهر: وردية النهار فوق وردية الليل، على نفس محور الأيام */
   function monthShiftGroup(shift, tk, mi, mdays) {
     var req = (D.REQUIREMENT || {})[shift] || 0;
-    var label = shift === 'night' ? 'الليلية' : 'النهارية';
+    var label = shift === 'night' ? 'Night' : 'Long';
     var bars = '', met = 0, short = 0, worst = null;
     for (var d = 1; d <= mdays; d++) {
       var k = H.key(mi.y, mi.m, d);
@@ -1652,14 +1655,14 @@
     };
     openSheet(sheetHead('إعدادات القسم', 'تُطبَّق على كل الشاشات') +
       f('setName', 'اسم القسم', D.DEPT) +
-      f('setDayStart', 'بداية النهاري', sh.day.start, 'time') +
-      f('setDayEnd', 'نهاية النهاري', sh.day.end, 'time') +
-      f('setNightStart', 'بداية الليلي', sh.night.start, 'time') +
-      f('setNightEnd', 'نهاية الليلي', sh.night.end, 'time') +
-      f('setMinDay', 'أقل عدد نهاري', D.REQUIREMENT.day, 'number') +
-      f('setMinNight', 'أقل عدد ليلي', D.REQUIREMENT.night, 'number') +
-      f('setMaxDay', 'أكثر عدد نهاري', D.MAXPER.day, 'number') +
-      f('setMaxNight', 'أكثر عدد ليلي', D.MAXPER.night, 'number') +
+      f('setDayStart', 'بداية Long', sh.day.start, 'time') +
+      f('setDayEnd', 'نهاية Long', sh.day.end, 'time') +
+      f('setNightStart', 'بداية Night', sh.night.start, 'time') +
+      f('setNightEnd', 'نهاية Night', sh.night.end, 'time') +
+      f('setMinDay', 'أقل عدد Long', D.REQUIREMENT.day, 'number') +
+      f('setMinNight', 'أقل عدد Night', D.REQUIREMENT.night, 'number') +
+      f('setMaxDay', 'أكثر عدد Long', D.MAXPER.day, 'number') +
+      f('setMaxNight', 'أكثر عدد Night', D.MAXPER.night, 'number') +
       f('setRest', 'ساعات الراحة بين الورديات', (D.REST === undefined ? 0 : D.REST), 'number') +
       f('setMaxNights', 'أقصى عدد ليالٍ متتالية', (D.MAXNIGHTS === undefined ? 0 : D.MAXNIGHTS), 'number') +
       f('setMaxWeek', 'أقصى ساعات في الأسبوع', (D.MAXWEEK === undefined ? 0 : D.MAXWEEK), 'number') +
@@ -2563,8 +2566,8 @@
       '<span class="sec-note"><span class="num">' + staffPool().length + '</span> عضو</span></div>' +
       '<div class="stats">' +
         '<div class="stat"><div class="stat-num num">' + totals.total + '</div><div class="stat-lbl">وردية موزّعة</div></div>' +
-        '<div class="stat t-day"><div class="stat-num num">' + totals.day + '</div><div class="stat-lbl">نهاري</div></div>' +
-        '<div class="stat t-night"><div class="stat-num num">' + totals.night + '</div><div class="stat-lbl">ليلي</div></div>' +
+        '<div class="stat t-day"><div class="stat-num num">' + totals.day + '</div><div class="stat-lbl">Long</div></div>' +
+        '<div class="stat t-night"><div class="stat-num num">' + totals.night + '</div><div class="stat-lbl">Night</div></div>' +
       '</div>' +
       '<div class="small muted" style="margin-top:8px">أيام أقل من الحد الأدنى: <b class="num">' + shortDays + '</b> · المتوسط لكل عضو: <b class="num">' + avg + '</b> وردية</div>' +
       '<div class="search-row" style="margin-top:10px"><input class="f-in" id="staffSearch" type="search" placeholder="بحث بالاسم أو الكود…" value="' + esc(state.staffQ || '') + '"></div>' +
@@ -2780,15 +2783,15 @@
         '' +
         '<div class="rep-summary">' +
           '<span>إجمالي الورديات<b class="num">' + t.total + '</b></span>' +
-          '<span>نهاري<b class="num">' + t.day + '</b></span>' +
-          '<span>ليلي<b class="num">' + t.night + '</b></span>' +
+          '<span>Long<b class="num">' + t.day + '</b></span>' +
+          '<span>Night<b class="num">' + t.night + '</b></span>' +
           '<span>إجمالي الساعات<b class="num">' + t.hours + '</b></span>' +
           '<span>المتوسط لكل عضو<b class="num">' + avg + '</b></span>' +
           '<span>أيام أقل من الحد الأدنى<b class="num">' + shortDays + '</b></span>' +
         '</div>' +
         '<table class="rep-table">' +
           '<thead><tr>' +
-            '<th>#</th><th>عضو الطاقم</th><th>الكود</th><th>نهاري</th><th>ليلي</th><th>الإجمالي</th><th>ساعات</th>' +
+            '<th>#</th><th>عضو الطاقم</th><th>الكود</th><th>Long</th><th>Night</th><th>الإجمالي</th><th>ساعات</th>' +
           '</tr></thead>' +
           '<tbody>' + rows + '</tbody>' +
           '<tfoot><tr>' +
@@ -2797,7 +2800,7 @@
             '<td class="num">' + t.total + '</td><td class="num">' + t.hours + '</td>' +
           '</tr></tfoot>' +
         '</table>' +
-        '<div class="rep-foot"><span>التغطية المطلوبة في الوردية: نهاري 15 · ليلي 15</span><span>عندنا شفت — قسم التمريض</span></div>' +
+        '<div class="rep-foot"><span>التغطية المطلوبة في الوردية: Long 15 · Night 15</span><span>عندنا شفت — قسم التمريض</span></div>' +
       '</div>';
   }
 
@@ -2900,10 +2903,11 @@
   /* ---------- الرغبات: طلبات التفضيل الشهرية ---------- */
   function isReviewer() { return state.role === 'head' || state.role === 'supervisor'; }
   function monthKeyOf(mi) { return mi.y + '-' + H.pad(mi.m); }
+  /* WISH_TYPES_LATIN: تسميات الورديات بالإنجليزي مع حرف لاتيني للشارة */
   var WISH_TYPES = {
-    day:   { label: 'نهاري', time: '09:00–21:00', short: 'ن' },
-    night: { label: 'ليلي', time: '21:00–09:00', short: 'ل' },
-    both:  { label: 'نهاري مع ليلي', time: '09:00–21:00 و 21:00–09:00', short: 'ن+ل' }
+    day:   { label: 'Long', time: '09:00–21:00', short: '‎L' },
+    night: { label: 'Night', time: '21:00–09:00', short: '‎N' },
+    both:  { label: 'Long + Night', time: '09:00–21:00 و 21:00–09:00', short: '‎L+N' }
   };
   /* الوقت يُكتب كرقمين منفصلين حول «و» حتى لا يختلط اتجاه النص في الوردية المزدوجة */
   function wishTimeHTML(t) {
@@ -3236,9 +3240,9 @@
       '<input class="gate-in num" id="wishDate" type="date" value="' + dk + '">' +
       '<label class="gate-lbl">الوردية</label>' +
       '<div class="wish-pick">' +
-        '<button type="button" class="wish-opt' + (tp === 'day' ? ' on' : '') + '" data-action="wish-type" data-type="day">نهاري <span class="num">09:00–21:00</span></button>' +
-        '<button type="button" class="wish-opt' + (tp === 'night' ? ' on' : '') + '" data-action="wish-type" data-type="night">ليلي <span class="num">21:00–09:00</span></button>' +
-        '<button type="button" class="wish-opt' + (tp === 'both' ? ' on' : '') + '" data-action="wish-type" data-type="both">نهاري مع ليلي ' + wishTimeHTML('both') + '</button>' +
+        '<button type="button" class="wish-opt' + (tp === 'day' ? ' on' : '') + '" data-action="wish-type" data-type="day">Long <span class="num">09:00–21:00</span></button>' +
+        '<button type="button" class="wish-opt' + (tp === 'night' ? ' on' : '') + '" data-action="wish-type" data-type="night">Night <span class="num">21:00–09:00</span></button>' +
+        '<button type="button" class="wish-opt' + (tp === 'both' ? ' on' : '') + '" data-action="wish-type" data-type="both">Long مع Night ' + wishTimeHTML('both') + '</button>' +
       '</div>' +
       '<label class="gate-lbl" for="wishNote">ملاحظة (اختياري)</label>' +
       '<textarea class="note" id="wishNote" placeholder="مثال: عندي ظرف عائلي…">' + esc(w ? (w.note || '') : '') + '</textarea>' +
@@ -3301,7 +3305,7 @@
         return;
       }
       /* معرّف ثابت من عضو الطاقم واليوم: رغبة واحدة لكل يوم مهما تكرّرت الضغطة،
-         والكتابة الثانية تستبدل الأولى بدل أن تصنع ثانية. «نهاري مع ليلي» هو طريق طلب الورديتين. */
+         والكتابة الثانية تستبدل الأولى بدل أن تصنع ثانية. «Long مع Night» هو طريق طلب الورديتين. */
       var wishDoc = db.collection('wishes').doc(state.uid + '_' + dk);
       wishDoc.set({
         uid: state.uid,
@@ -3627,7 +3631,7 @@
     var maxNights = (D.MAXNIGHTS === undefined || D.MAXNIGHTS === null) ? 0 : +D.MAXNIGHTS;
     var maxWeek = (D.MAXWEEK === undefined || D.MAXWEEK === null) ? 0 : +D.MAXWEEK;
     if (restMin > 0 && (day[other] || []).indexOf(nurseId) >= 0) {
-      out.push({ code: 'same-day', text: 'نهاري وليلي في نفس اليوم ' + fmtShort(k) });
+      out.push({ code: 'same-day', text: 'Long وليلي في نفس اليوم ' + fmtShort(k) });
     }
     var near = [];
     [-2, -1, 0, 1, 2].forEach(function (off) {
@@ -5928,6 +5932,16 @@
     }
   }
 
+  function cacheProfile(uid, prof) {
+    try { localStorage.setItem('wd_profile', JSON.stringify({ uid: uid, prof: prof })); } catch (e) { }
+  }
+  function cachedProfile(uid) {
+    try {
+      var c = JSON.parse(localStorage.getItem('wd_profile') || 'null');
+      return (c && c.uid === uid) ? c.prof : null;
+    } catch (e) { return null; }
+  }
+
   function finishAuth(prof) {
     state.me = prof.nurseId;
     state.role = prof.role === 'head' ? 'head' : (prof.role === 'supervisor' ? 'supervisor' : 'nurse');
@@ -5940,6 +5954,7 @@
     subscribePenalties();
     subscribeNotifs();
     render();
+    cacheProfile(state.uid, prof);
   }
 
   /* تحميل ملف الحساب بعد الدخول.
@@ -5958,6 +5973,7 @@
     state.notifs = []; state.notifUnread = 0;
     state.penalties = []; state.penBuilt = false; state.penQ = ''; state.penMonth = ''; state.penDraft = null;
     state.swaps = []; state.wishes = []; state.staff = [];
+    state.painted = false;
   }
 
   function startApp(user, attempt) {
@@ -5965,6 +5981,9 @@
     if (state.uid !== user.uid) resetPerUserState();
     state.uid = user.uid;
     state.email = user.email || '';
+    /* رسم فوري من الملف المخزَّن: لا ننتظر قراءة Firestore لفتح الشاشة */
+    var _cached = cachedProfile(user.uid);
+    if (_cached && !state.painted) { state.painted = true; finishAuth(_cached); }
     db.collection(USERS).doc(user.uid).get().then(function (snap) {
       if (!snap.exists) {
         var err = new Error('no-profile');
