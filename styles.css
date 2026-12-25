@@ -1,5 +1,5 @@
 
-/* توزيع الورديات — واجهة زجاجية داكنة، mobile first, RTL */
+/* توزيع الشفتات — واجهة زجاجية داكنة، mobile first, RTL */
 :root{
   --bg-1:#0b1428; --bg-2:#101d38; --bg-3:#0c172c;
   --ink:#f4f7ff; --ink-2:#c2cee6; --ink-3:#93a3c2;
@@ -1751,7 +1751,7 @@ html[data-theme="dark"] #view-home .dash-hero{
   backdrop-filter:blur(44px) saturate(92%) !important;
 }
 
-/* شرائح الورديات في سطر واحد */
+/* شرائح الشفتات في سطر واحد */
 #view-home .dc-bits{flex-wrap:wrap !important;gap:4px 6px !important;overflow:visible !important}
 #view-home .dc-bits .pill{width:18px !important;flex:0 0 18px !important;font-size:9.5px !important}
 #view-home .dc-bits .num{font-size:10px !important;min-width:8px}
@@ -1762,7 +1762,7 @@ html[data-theme="dark"] #view-home .dash-hero{
 #view-home .dc-feat-row .dc-num.big{font-size:34px !important;line-height:1}
 #view-home .dcard.feature{padding-bottom:15px !important}
 
-/* شرائح الورديات في سطر واحد */
+/* شرائح الشفتات في سطر واحد */
 #view-home .dc-bits{flex-wrap:nowrap !important;gap:4px !important;overflow:visible !important}
 #view-home .dc-bits .pill{width:15px !important;flex:0 0 15px !important;font-size:9px !important}
 #view-home .dc-bits .num{font-size:9.5px !important;min-width:7px}
@@ -3186,7 +3186,7 @@ html[data-theme="light"] body .dist-print-btn{
   border-color:rgba(70,92,132,.30) !important;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.95), 0 12px 24px -18px rgba(40,60,100,.38) !important}
 
-/* ---------- الرئيسية للممرضة: ورديتك القادمة ---------- */
+/* ---------- الرئيسية للممرضة: شفتك القادمة ---------- */
 .nurse-next{position:relative;overflow:hidden;background:var(--glass);border:1px solid var(--glass-line);
   border-radius:var(--radius);padding:14px 15px 12px;margin-bottom:12px;box-shadow:var(--shadow-card);
   backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px)}
@@ -3239,7 +3239,7 @@ html[data-theme="light"] .nn-note{color:#b45309}
 html[data-theme="light"] .an-row{background:rgba(15,23,42,.05);border-color:rgba(15,23,42,.08)}
 html[data-theme="light"] .an-row.on{background:linear-gradient(110deg,#7f9bff,#4fd6c6);color:#0b1220}
 
-/* ---------- v173: كتلة إسناد مغلقة في سطر واحد + طلب إلغاء الوردية ---------- */
+/* ---------- v173: كتلة إسناد مغلقة في سطر واحد + طلب إلغاء الشفت ---------- */
 .sb-names-inline{flex:1 1 auto;min-width:0;font-size:11.5px;color:var(--ink-2);
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-inline-start:2px}
 .sb-head .sb-count{margin-inline-start:0}
@@ -3278,7 +3278,7 @@ html[data-theme="light"] .fair-table td.ft-y{color:#5a6880}
 .fair-ts{flex:1;min-width:0;font-size:11px;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 html[data-theme="light"] .fair-ts{color:#5a6880}
 
-/* مشرفة الشفت: سطر واحد داخل كتلة الوردية، مستقل عن أسماء الممرضات ولا يُحسب ضمن الخمس عشرة */
+/* مشرفة الشفت: سطر واحد داخل كتلة الشفت، مستقل عن أسماء الممرضات ولا يُحسب ضمن الخمس عشرة */
 .duty-wrap{margin:0 0 8px}
 .duty-line{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;border:1px dashed var(--glass-line-soft);
   border-radius:12px;background:rgba(124,58,237,.06);color:inherit;font-family:inherit;font-size:12px;text-align:start}
@@ -4019,11 +4019,11 @@ html[data-theme] body .card .mline-lbl{color:#66748c !important}
 html[data-theme="dark"] body .card .mline-lbl{color:#93a3c2 !important}
 
 
-/* مفتاح الوردية فوق شارت الشهر */
+/* مفتاح الشفت فوق شارت الشهر */
 .mseg{margin:10px 0 4px}
 
 
-/* شارتا الورديتين فوق بعض */
+/* شارتا الشفتين فوق بعض */
 .mgrp{margin-top:12px}
 .mgrp:first-of-type{margin-top:6px}
 .mhead{display:flex;align-items:baseline;justify-content:space-between;gap:8px;
@@ -4036,7 +4036,7 @@ html[data-theme="dark"] .mhead .mhead-n b{color:#eaf0ff}
 .mgrp .msum{margin-top:6px}
 
 
-/* فصل واضح بين الورديتين ومساحة لسطر الملخص */
+/* فصل واضح بين الشفتين ومساحة لسطر الملخص */
 .mgrp + .mgrp{border-top:1px solid var(--glass-line-soft);padding-top:12px;margin-top:12px}
 .mgrp .msum{margin-top:9px;line-height:1.65;padding-bottom:2px}
 
@@ -4213,7 +4213,7 @@ html[data-theme="dark"] .install-bar .ib-x{color:#93a3c2}
 body.wd-stamp .install-bar{display:none !important}
 
 
-/* pwa4: زر تنبيه الورديات على التقويم */
+/* pwa4: زر تنبيه الشفتات على التقويم */
 .cal-cta{display:flex;align-items:center;gap:12px;width:100%;text-align:start;margin:0 0 12px;
   padding:12px 14px;border-radius:16px;border:1px solid var(--glass-line);
   background:var(--glass-bg-strong);color:var(--ink);font:inherit;cursor:pointer;
