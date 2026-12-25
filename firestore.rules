@@ -17,6 +17,10 @@ service cloud.firestore {
     function isSupervisor() {
       return hasProfile() && profile().role == 'supervisor';
     }
+    /* مشرف مساعدي التمريض: دور مستقل */
+    function isAsup() {
+      return hasProfile() && profile().role == 'asup';
+    }
 
     /* حساب المستخدم: تقرأه صاحبته، وتكتبه رئيسة التمريض */
     match /users/{uid} {
@@ -32,6 +36,12 @@ service cloud.firestore {
 
     /* جدول الأكواد: يُقرأ قبل الدخول لتحويل الكود إلى حساب، وتكتبه رئيسة التمريض فقط */
     match /codes/{code} {
+      /* self-username: نقل كودها القديم إلى الجديد، ولا تلمس كود غيرها */
+      allow create: if hasProfile() && profile().role == 'supervisor'
+        && request.resource.data.staffId == profile().nurseId
+        && !exists(/databases/$(database)/documents/codes/$(code));
+      allow delete: if hasProfile() && profile().role == 'supervisor'
+        && resource.data.staffId == profile().nurseId;
       /* الدخول يقرأ وثيقة كود واحدة قبل تسجيل الدخول، فيبقى القراءة المباشرة مفتوحة.
          أما سرد الجدول كله (list) فلا: كان أي زائر يستطيع تعداد أكواد الممرضات. */
       allow get: if true;
@@ -40,12 +50,52 @@ service cloud.firestore {
     }
 
     /* كوادر القسم: قراءة للجميع، كتابة لرئيسة التمريض، ولكل مستخدمة تعديل اسمها وصورتها هي فقط */
+    /* ملخّص الشهر: أرقام شهر منتهٍ، تُقرأ بدل قراءة أيامه. كتابة لرئيسة التمريض فقط. */
+    match /stats/{month} {
+      allow read: if hasProfile() && (profile().role == 'head' || profile().role == 'supervisor');
+      allow write: if isHead();
+    }
+
+    /* البيانات الشخصية: لا يراها إلا صاحبها وإدارة التمريض والإشراف */
+    match /prof/{staffId} {
+      allow read: if hasProfile() && (profile().nurseId == staffId
+        || profile().role == 'head' || profile().role == 'supervisor');
+      allow write: if hasProfile() && profile().role == 'head';
+      allow create: if hasProfile()
+        && profile().nurseId == staffId
+        && request.resource.data.keys()
+             .hasOnly(['mobile', 'fullName', 'nationalId', 'workplace', 'degree', 'address', 'updatedAt'])
+        && (!('nationalId' in request.resource.data)
+            || request.resource.data.nationalId == ''
+            || (request.resource.data.nationalId is string
+                && request.resource.data.nationalId.matches('^[0-9]{14}$')));
+      allow update: if hasProfile()
+        && profile().nurseId == staffId
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['mobile', 'fullName', 'nationalId', 'workplace', 'degree', 'address', 'updatedAt'])
+        && (!('nationalId' in request.resource.data)
+            || request.resource.data.nationalId == ''
+            || (request.resource.data.nationalId is string
+                && request.resource.data.nationalId.matches('^[0-9]{14}$')));
+    }
+
     match /staff/{nurseId} {
+      /* self-username: المشرفة تغيّر كودها هي فقط، وبمفتاح code وحده */
+      allow update: if hasProfile()
+        && profile().nurseId == nurseId
+        && profile().role == 'supervisor'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['code'])
+        && request.resource.data.code is string
+        && request.resource.data.code.matches('^[a-z0-9]{3,20}$');
       allow read: if signedIn();
       allow write: if isHead();
       allow update: if hasProfile()
         && profile().nurseId == nurseId
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'photo'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'photo', 'gender'])
+        && (!('gender' in request.resource.data)
+            || request.resource.data.gender == ''
+            || request.resource.data.gender == 'm'
+            || request.resource.data.gender == 'f')
         && (!('name' in request.resource.data)
             || (request.resource.data.name is string
                 && request.resource.data.name.size() >= 3
@@ -209,7 +259,16 @@ function supervisorAppend() {
        ولا تُكتب في يوم مضى. */
     match /dists/{dayKey} {
       allow read: if hasProfile();
-      allow write: if (isHead() || isSupervisor()) && !isPastDay(dayKey);
+      /* نفس صلاحيات اللايف: إنشاء وحذف وتعديل لرئيسة التمريض والمشرفات،
+         لكن التعديل لا يمسّ حقل assist — إسناد المساعدين لغيرهم. */
+      allow create, delete: if (isHead() || isSupervisor()) && !isPastDay(dayKey);
+      allow update: if (isHead() || isSupervisor()) && !isPastDay(dayKey)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['assist']);
+      /* إسناد المساعدين: مشرفهم ومشرفات التمريض فقط، وحقل assist وحده */
+      allow update: if (isAsup() || isSupervisor()) && !isPastDay(dayKey)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['assist']);
+      allow create: if (isAsup() || isSupervisor()) && !isPastDay(dayKey)
+        && request.resource.data.keys().hasOnly(['assist']);
     }
 
     /* النسخ الاحتياطي: رئيسة التمريض فقط، والمقاطع تحت كل نسخة */
@@ -359,5 +418,4 @@ function supervisorAppend() {
     }
   }
 }
-
 
