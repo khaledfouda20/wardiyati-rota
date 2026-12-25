@@ -2,48 +2,86 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function signedIn() {
-      return request.auth != null;
-    }
+    /* ================= أساسيات ================= */
+    function signedIn() { return request.auth != null; }
     function hasProfile() {
       return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
     }
     function profile() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
-    function isHead() {
-      return hasProfile() && profile().role == 'head';
-    }
-    function isSupervisor() {
-      return hasProfile() && profile().role == 'supervisor';
+    function myDept() { return profile().get('deptId', 'dept1'); }
+    function isSuper() { return hasProfile() && profile().get('isSuper', false) == true; }
+    function isHead() { return hasProfile() && profile().role == 'head'; }
+    function isSupervisor() { return hasProfile() && profile().role == 'supervisor'; }
+    function inDept(d) { return hasProfile() && myDept() == d; }
+
+    /* القسم شغّال: الحالة active والاشتراك لم ينتهِ. الإيقاف أو الانتهاء = قراءة فقط،
+       ويُقيَّم بوقت الخادم لا بوقت الجهاز. */
+    function deptActive(d) {
+      let x = get(/databases/$(database)/documents/departments/$(d)).data;
+      return x.status == 'active' && request.time < x.endsAtTs;
     }
 
-    /* حساب المستخدم: تقرأه صاحبته، وتكتبه رئيسة التمريض */
+    /* نسخ مربوطة بالقسم: يُمرَّر d من مسار الوثيقة */
+    function signedInD(d) { return signedIn() && inDept(d); }
+    function hasProfileD(d) { return hasProfile() && inDept(d); }
+    function isHeadD(d) { return isHead() && inDept(d); }
+    function isSupD(d) { return isSupervisor() && inDept(d); }
+
+    /* نسخ مؤقتة للمسارات القديمة: قسم ١ فقط (تُحذف بعد ترقية بياناته) */
+    function d1Signed() { return signedIn() && hasProfile() && myDept() == 'dept1'; }
+    function d1Profile() { return hasProfile() && myDept() == 'dept1'; }
+    function d1Head() { return isHead() && myDept() == 'dept1'; }
+    function d1Sup() { return isSupervisor() && myDept() == 'dept1'; }
+
+    /* ================= الأقسام ================= */
+    match /departments/{deptId} {
+      allow get: if signedIn() && (isSuper() || inDept(deptId));
+      allow list: if isSuper();
+      allow create, update: if isSuper();
+      allow delete: if false;
+    }
+
+    /* ================= الحساب ================= */
     match /users/{uid} {
-      allow read: if signedIn() && (request.auth.uid == uid || isHead());
-      allow create, delete: if isHead();
-      /* صاحبة الحساب تُطفئ علم «تغيير كلمة المرور المؤقتة» فقط، ولا تعدّل غيره */
-      allow update: if isHead() || (
-        request.auth.uid == uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['mustChangePassword', 'notify'])
-        && request.resource.data.mustChangePassword == false
-      );
+      function sameDept() { return resource.data.get('deptId', 'dept1') == myDept(); }
+      function sameDeptNew() { return request.resource.data.get('deptId', 'dept1') == myDept(); }
+      allow get: if signedIn() && (request.auth.uid == uid || isSuper() || (isHead() && sameDept()));
+      allow list: if isSuper();
+      allow create: if isSuper() || (isHead() && sameDeptNew());
+      allow delete: if isSuper() || (isHead() && sameDept());
+      allow update: if isSuper()
+        || (isHead() && sameDept())
+        || (
+          request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['mustChangePassword', 'notify', 'pushId'])
+          && (!('mustChangePassword' in request.resource.data) || request.resource.data.mustChangePassword == false)
+        );
     }
 
-    /* جدول الأكواد: يُقرأ قبل الدخول لتحويل الكود إلى حساب، وتكتبه رئيسة التمريض فقط */
+    /* ================= أكواد الدخول =================
+       البحث عن الكود يحدث قبل تسجيل الدخول، فتبقى القراءة المباشرة مفتوحة،
+       أما سرد الجدول فلا. نسخة كل قسم تحت depts/{d}/codes لسرد أكواد القسم فقط. */
     match /codes/{code} {
-      /* الدخول يقرأ وثيقة كود واحدة قبل تسجيل الدخول، فيبقى القراءة المباشرة مفتوحة.
-         أما سرد الجدول كله (list) فلا: كان أي زائر يستطيع تعداد أكواد الممرضات. */
       allow get: if true;
-      allow list: if signedIn();
-      allow write: if isHead();
+      allow list: if d1Signed() || isSuper();
+      allow create: if isSuper() || (isHead() && request.resource.data.get('deptId', 'dept1') == myDept());
+      allow update, delete: if isSuper() || (isHead() && resource.data.get('deptId', 'dept1') == myDept());
+    }
+    match /depts/{d}/codes/{code} {
+      allow read: if isHeadD(d);
+      allow create: if isSuper() || (deptActive(d) && isHeadD(d));
+      allow update, delete: if deptActive(d) && isHeadD(d);
     }
 
-    /* كوادر القسم: قراءة للجميع، كتابة لرئيسة التمريض، ولكل مستخدمة تعديل اسمها وصورتها هي فقط */
-    match /staff/{nurseId} {
-      allow read: if signedIn();
-      allow write: if isHead();
-      allow update: if hasProfile()
+    /* ================= بيانات الأقسام =================
+       كل قسم معزول تحت depts/{d}: قراءة لأعضائه، وكتابة لأعضائه ما دام الاشتراك شغّال. */
+
+    match /depts/{d}/staff/{nurseId} {
+      allow read: if signedInD(d);
+      allow write: if deptActive(d) && (isHeadD(d));
+      allow update: if deptActive(d) && (hasProfileD(d)
         && profile().nurseId == nurseId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'photo'])
         && (!('name' in request.resource.data)
@@ -52,7 +90,7 @@ service cloud.firestore {
                 && request.resource.data.name.size() <= 60))
         && (!('photo' in request.resource.data)
             || (request.resource.data.photo is string
-                && request.resource.data.photo.size() <= 190000));
+                && request.resource.data.photo.size() <= 190000)));
     }
 
     /* اليوم يُعدّ منتهياً بحسب وقت الخادم نفسه، لا بحسب سجل مسبق.
@@ -70,6 +108,312 @@ service cloud.firestore {
         || (y == t.year() && m == t.month() && d < t.day());
     }
     /* اليوم المنتهي مقفل دائماً، إلا إذا كتبت رئيسة التمريض سجل فتح له */
+    function dayLockedD(d, k) {
+      return isPastDay(k) && !(
+        exists(/databases/$(database)/documents/depts/$(d)/dayLocks/$(k))
+        && get(/databases/$(database)/documents/depts/$(d)/dayLocks/$(k)).data.locked == false
+      );
+    }
+
+    match /depts/{d}/dayLocks/{dateKey} {
+      allow read: if signedInD(d);
+      allow write: if deptActive(d) && (isHeadD(d));
+    }
+
+    /* أيام التوزيع: القراءة للجميع، والكتابة لرئيسة التمريض أو لتنفيذ تبديل مقبول — إلا إذا كان اليوم مقفلاً */
+    match /depts/{d}/days/{dateKey} {
+      allow read: if signedInD(d);
+      allow create, delete: if deptActive(d) && (isHeadD(d) && !dayLockedD(d, dateKey));
+      allow update: if deptActive(d) && (!dayLockedD(d, dateKey) && (isHeadD(d) || supOnlyD(d) || swapAppliesD(d, dateKey) || supervisorAppendD(d) || supervisorRemoveD(d) || shiftDutyD(d)));
+    }
+
+    /* المشرفة تضيف ممرضة واحدة إلى وردية قائمة، ولا تغيّر أي شيء آخر */
+    /* المشرفة (أو رئيسة التمريض) تعيّن مشرفة اليوم فقط، ولا تلمس التوزيع */
+    function supOnlyD(d) {
+      return isSupD(d)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['supervisor', 'supUpdatedAt', 'supUpdatedBy']);
+    }
+      /* supervisor removes exactly one nurse from one shift on an unlocked day: shift arrays only, no add, no other field */
+  function supervisorRemoveD(d) {
+    return isSupD(d)
+      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['day', 'night', 'updatedAt', 'updatedBy'])
+      && resource.data.day.toSet().hasAll(request.resource.data.day.toSet())
+      && resource.data.night.toSet().hasAll(request.resource.data.night.toSet())
+      && (resource.data.day.toSet().difference(request.resource.data.day.toSet()).size()
+        + resource.data.night.toSet().difference(request.resource.data.night.toSet()).size()) == 1;
+  }
+  /* مشرفة الشفت: حقل واحد فقط (نهاري أو ليلي)، لمشرفة أو رئيسة، وقيمته مشرفة موجودة أو فراغ */
+  function shiftDutyD(d) {
+    return (isHeadD(d) || isSupD(d))
+      && (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['dutyDay'])
+          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['dutyNight']))
+      && dutyValueOkD(d, request.resource.data.get('dutyDay', ''))
+      && dutyValueOkD(d, request.resource.data.get('dutyNight', ''));
+  }
+  function dutyValueOkD(d, v) {
+    return v == '' || (v is string && v.size() <= 40
+      && exists(/databases/$(database)/documents/depts/$(d)/staff/$(v))
+      && get(/databases/$(database)/documents/depts/$(d)/staff/$(v)).data.role == 'supervisor');
+  }
+function supervisorAppendD(d) {
+      return isSupD(d)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['day', 'night', 'updatedAt', 'updatedBy'])
+        && request.resource.data.day.toSet().hasAll(resource.data.day.toSet())
+        && request.resource.data.night.toSet().hasAll(resource.data.night.toSet())
+        && request.resource.data.day.size() <= resource.data.day.size() + 1
+        && request.resource.data.night.size() <= resource.data.night.size() + 1;
+    }
+
+    /* ممرضتان في تبديل مقبول تحرّكان اسميهما فقط داخل اليومين المعنيين */
+    function swapAppliesD(d, dateKey) {
+      let s = get(/databases/$(database)/documents/depts/$(d)/swaps/$(request.resource.data.appliedSwap)).data;
+      return request.resource.data.appliedSwap is string
+        && s.status == 'accepted'
+        && (s.requesterUid == request.auth.uid || s.targetUid == request.auth.uid)
+        && (s.from.dateKey == dateKey || s.to.dateKey == dateKey)
+        && request.resource.data.status == resource.data.status
+        && request.resource.data.day.removeAll([s.requesterId, s.targetId]).toSet()
+             == resource.data.day.removeAll([s.requesterId, s.targetId]).toSet()
+        && request.resource.data.night.removeAll([s.requesterId, s.targetId]).toSet()
+             == resource.data.night.removeAll([s.requesterId, s.targetId]).toSet();
+    }
+
+    /* طلبات التبديل: تُنشأ من صاحبتها، ويوافق عليها الطرف الآخر */
+    match /depts/{d}/swaps/{swapId} {
+      /* رئيسة القسم توافق على الطلب أو ترفضه أو تعلّمه كمطبّق — بدون تغيير الأطراف أو الورديتين */
+      allow update: if deptActive(d) && (isHeadD(d)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'applied', 'appliedAt', 'acceptedBy', 'resolvedAt'])
+        && request.resource.data.requesterId == resource.data.requesterId
+        && request.resource.data.targetId == resource.data.targetId
+        && request.resource.data.from == resource.data.from
+        && request.resource.data.to == resource.data.to);
+      allow read: if signedInD(d) && (
+        isHeadD(d) || isSupD(d)
+        || resource.data.requesterUid == request.auth.uid
+        || resource.data.targetUid == request.auth.uid
+      );
+      allow create: if deptActive(d) && (signedInD(d)
+        && request.resource.data.requesterUid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.requesterId is string
+        && request.resource.data.targetId is string);
+      allow update: if deptActive(d) && (signedInD(d) && (
+        isHeadD(d)
+        || (
+          (request.auth.uid == resource.data.requesterUid || request.auth.uid == resource.data.targetUid)
+          && request.resource.data.requesterId == resource.data.requesterId
+          && request.resource.data.targetId == resource.data.targetId
+          && (
+            request.resource.data.status == resource.data.status
+            || (request.auth.uid == resource.data.targetUid && resource.data.status == 'pending'
+                && request.resource.data.status in ['accepted', 'declined'])
+            || (request.auth.uid == resource.data.requesterUid && resource.data.status == 'pending'
+                && request.resource.data.status == 'cancelled')
+          )
+        )
+      ));
+      allow delete: if deptActive(d) && (isHeadD(d));
+    }
+
+    /* رغبات التفضيل الشهرية */
+    match /depts/{d}/wishes/{wishId} {
+      allow read: if signedInD(d) && (
+        isHeadD(d) || isSupD(d) || resource.data.uid == request.auth.uid
+      );
+      allow create: if deptActive(d) && (signedInD(d)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.month is string
+        && request.resource.data.dateKey is string
+        && request.resource.data.type in ['day', 'night', 'both']
+        && !dayLockedD(d, request.resource.data.dateKey));
+      allow update: if deptActive(d) && (!dayLockedD(d, request.resource.data.dateKey) && signedInD(d) && (
+        isHeadD(d) || isSupD(d)
+        || (
+          resource.data.uid == request.auth.uid
+          && resource.data.status == 'pending'
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['dateKey', 'month', 'type', 'note', 'status', 'updatedAt'])
+          && (request.resource.data.status == 'pending' || request.resource.data.status == 'withdrawn')
+        )
+      ));
+      allow delete: if deptActive(d) && (signedInD(d) && (isHeadD(d) || isSupD(d)
+        || (resource.data.uid == request.auth.uid && resource.data.status == 'pending')));
+    }
+
+    /* إعدادات القسم: قراءة عامة لاسم القسم، وكتابة لرئيسة التمريض */
+    /* التوزيعة اليومية: يقرأها الجميع، ويكتبها رئيسة التمريض والمشرفات،
+       ولا تُكتب في يوم مضى. */
+    match /depts/{d}/dists/{dayKey} {
+      allow read: if hasProfileD(d);
+      allow write: if deptActive(d) && ((isHeadD(d) || isSupD(d)) && !isPastDay(dayKey));
+    }
+
+    /* النسخ الاحتياطي: رئيسة التمريض فقط، والمقاطع تحت كل نسخة */
+    match /depts/{d}/backups/{backupId} {
+      allow read, write: if isHeadD(d);
+      match /parts/{partId} {
+        allow read, write: if isHeadD(d);
+      }
+    }
+
+    match /depts/{d}/settings/{docId} {
+      allow read: if signedInD(d);
+      allow write: if deptActive(d) && (isHeadD(d));
+    }
+
+    /* محادثة القسم: كل حساب له ملف يقرأ ويكتب، والحذف لرئيسة التمريض والمشرفات فقط
+       النشر باسم الغير ممنوع: الهوية والدور يُقارنان بملف الحساب، والحذف وحده يُسمح به. */
+    match /depts/{d}/chat/{msgId} {
+      allow read: if hasProfileD(d);
+      allow create: if deptActive(d) && (hasProfileD(d)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.nurseId == profile().nurseId
+        && request.resource.data.role == profile().role
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 1000
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 80
+        && request.resource.data.createdAt is timestamp);
+      allow update: if deptActive(d) && (false);
+      allow delete: if deptActive(d) && (hasProfileD(d)
+        && (isHeadD(d) || isSupD(d)));
+    }
+
+
+    /* الرسائل الخاصة: طرفا المحادثة فقط — رئيسة التمريض ليست استثناءً */
+    match /depts/{d}/dms/{convId} {
+      allow read: if hasProfileD(d) && request.auth.uid in resource.data.members;
+      allow create: if deptActive(d) && (hasProfileD(d)
+        && request.auth.uid in request.resource.data.members
+        && request.resource.data.members.size() == 2
+        && request.resource.data.memberIds is list
+        && request.resource.data.memberIds.size() == 2
+        && request.resource.data.createdAt is timestamp);
+      allow update: if deptActive(d) && (hasProfileD(d)
+        && request.auth.uid in resource.data.members
+        && request.resource.data.members == resource.data.members
+        && request.resource.data.memberIds == resource.data.memberIds
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastText', 'lastAt', 'lastUid', 'lastName']));
+      allow delete: if deptActive(d) && (false);
+
+      match /msgs/{msgId} {
+        function dmMember() {
+          return hasProfileD(d)
+            && request.auth.uid in get(/databases/$(database)/documents/depts/$(d)/dms/$(convId)).data.members;
+        }
+        allow read: if dmMember();
+        allow create: if deptActive(d) && (dmMember()
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.nurseId == profile().nurseId
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 1000
+          && request.resource.data.createdAt is timestamp);
+        allow update, delete: if deptActive(d) && (false);
+      }
+
+      /* علامة القراءة يكتبها صاحبها فقط */
+      match /reads/{uid} {
+        allow read: if hasProfileD(d)
+          && request.auth.uid in get(/databases/$(database)/documents/depts/$(d)/dms/$(convId)).data.members;
+        allow write: if deptActive(d) && (hasProfileD(d)
+          && request.auth.uid == uid
+          && request.auth.uid in get(/databases/$(database)/documents/depts/$(d)/dms/$(convId)).data.members);
+      }
+    }
+
+    /* الجزاءات: الممرضة ترى جزاءاتها فقط، والمشرفة ورئيسة التمريض يرون الكل.
+       لا حذف أبداً: الإلغاء يُحفظ مع سبب ووقت ومن قام به. */
+    match /depts/{d}/penalties/{penId} {
+      allow read: if hasProfileD(d) && (
+        isHeadD(d) || isSupD(d) || resource.data.nurseId == profile().nurseId
+      );
+      allow create: if deptActive(d) && (hasProfileD(d)
+        && (isHeadD(d) || isSupD(d))
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.status == 'active'
+        && request.resource.data.type in ['note', 'warning', 'deduction']
+        && request.resource.data.nurseId is string
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() >= 3
+        && request.resource.data.reason.size() <= 600
+        && request.resource.data.dateKey is string
+        && request.resource.data.dateKey.size() == 10
+        && request.resource.data.createdAt is timestamp);
+      allow update: if deptActive(d) && (hasProfileD(d)
+        && (isHeadD(d) || isSupD(d))
+        && request.resource.data.nurseId == resource.data.nurseId
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.status in ['active', 'cancelled']
+        && request.resource.data.type in ['note', 'warning', 'deduction']
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() >= 3
+        && request.resource.data.reason.size() <= 600);
+      allow delete: if deptActive(d) && (false);
+    }
+
+
+    /* التنبيهات: كل تنبيه لصاحبته فقط. تُكتب من الجهاز الذي نفّذ الحدث،
+       ولا يقرأها ولا يعلّمها مقروءة إلا صاحبتها. */
+    match /depts/{d}/notifications/{nid} {
+      allow read: if hasProfileD(d) && resource.data.toUid == request.auth.uid;
+      allow create: if deptActive(d) && (hasProfileD(d)
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.toUid is string
+        && request.resource.data.toUid != request.auth.uid
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 200
+        && request.resource.data.read == false
+        && request.resource.data.createdAt is timestamp);
+      allow update: if deptActive(d) && (hasProfileD(d)
+        && resource.data.toUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+        && request.resource.data.read == true);
+      allow delete: if deptActive(d) && (false);
+    }
+
+    /* إعدادات القسم: يقرأها الجميع، وتكتبها رئيسة التمريض فقط */
+    match /depts/{d}/settings/{docId} {
+      allow read: if hasProfileD(d);
+      allow write: if deptActive(d) && (isHeadD(d));
+    }
+
+    /* سجل التغييرات: للقراءة فقط من رئيسة التمريض والمشرفات، ولا تعديل ولا حذف */
+    match /depts/{d}/changelog/{id} {
+      allow read: if isHeadD(d) || isSupD(d);
+      allow create: if deptActive(d) && ((isHeadD(d) || isSupD(d))
+        && request.resource.data.byUid == request.auth.uid
+        && request.resource.data.at is timestamp
+        && request.resource.data.kind is string);
+      allow update, delete: if deptActive(d) && (false);
+    }
+
+    /* ================= المسارات القديمة (قسم ١ فقط) =================
+       بيانات قسم خالد الحالية ما زالت على المسارات القديمة حتى تُرقّى.
+       مؤقتة، وتُحذف بعد الترقية. */
+
+    match /staff/{nurseId} {
+      allow read: if d1Signed();
+      allow write: if deptActive('dept1') && (d1Head());
+      allow update: if deptActive('dept1') && (d1Profile()
+        && profile().nurseId == nurseId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'photo'])
+        && (!('name' in request.resource.data)
+            || (request.resource.data.name is string
+                && request.resource.data.name.size() >= 3
+                && request.resource.data.name.size() <= 60))
+        && (!('photo' in request.resource.data)
+            || (request.resource.data.photo is string
+                && request.resource.data.photo.size() <= 190000)));
+    }
+
+    /* اليوم يُعدّ منتهياً بحسب وقت الخادم نفسه، لا بحسب سجل مسبق.
+       الإزاحة +2 ساعة تقارب توقيت القاهرة (قد تتأخر ساعة واحدة في التوقيت الصيفي). */
+    /* اليوم المنتهي مقفل دائماً، إلا إذا كتبت رئيسة التمريض سجل فتح له */
     function dayLocked(k) {
       return isPastDay(k) && !(
         exists(/databases/$(database)/documents/dayLocks/$(k))
@@ -78,26 +422,26 @@ service cloud.firestore {
     }
 
     match /dayLocks/{dateKey} {
-      allow read: if signedIn();
-      allow write: if isHead();
+      allow read: if d1Signed();
+      allow write: if deptActive('dept1') && (d1Head());
     }
 
     /* أيام التوزيع: القراءة للجميع، والكتابة لرئيسة التمريض أو لتنفيذ تبديل مقبول — إلا إذا كان اليوم مقفلاً */
     match /days/{dateKey} {
-      allow read: if signedIn();
-      allow create, delete: if isHead() && !dayLocked(dateKey);
-      allow update: if !dayLocked(dateKey) && (isHead() || supOnly() || swapApplies(dateKey) || supervisorAppend() || supervisorRemove() || shiftDuty());
+      allow read: if d1Signed();
+      allow create, delete: if deptActive('dept1') && (d1Head() && !dayLocked(dateKey));
+      allow update: if deptActive('dept1') && (!dayLocked(dateKey) && (d1Head() || supOnly() || swapApplies(dateKey) || supervisorAppend() || supervisorRemove() || shiftDuty()));
     }
 
     /* المشرفة تضيف ممرضة واحدة إلى وردية قائمة، ولا تغيّر أي شيء آخر */
     /* المشرفة (أو رئيسة التمريض) تعيّن مشرفة اليوم فقط، ولا تلمس التوزيع */
     function supOnly() {
-      return isSupervisor()
+      return d1Sup()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['supervisor', 'supUpdatedAt', 'supUpdatedBy']);
     }
       /* supervisor removes exactly one nurse from one shift on an unlocked day: shift arrays only, no add, no other field */
   function supervisorRemove() {
-    return isSupervisor()
+    return d1Sup()
       && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['day', 'night', 'updatedAt', 'updatedBy'])
       && resource.data.day.toSet().hasAll(request.resource.data.day.toSet())
       && resource.data.night.toSet().hasAll(request.resource.data.night.toSet())
@@ -106,7 +450,7 @@ service cloud.firestore {
   }
   /* مشرفة الشفت: حقل واحد فقط (نهاري أو ليلي)، لمشرفة أو رئيسة، وقيمته مشرفة موجودة أو فراغ */
   function shiftDuty() {
-    return (isHead() || isSupervisor())
+    return (d1Head() || d1Sup())
       && (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['dutyDay'])
           || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['dutyNight']))
       && dutyValueOk(request.resource.data.get('dutyDay', ''))
@@ -118,7 +462,7 @@ service cloud.firestore {
       && get(/databases/$(database)/documents/staff/$(v)).data.role == 'supervisor');
   }
 function supervisorAppend() {
-      return isSupervisor()
+      return d1Sup()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['day', 'night', 'updatedAt', 'updatedBy'])
         && request.resource.data.day.toSet().hasAll(resource.data.day.toSet())
         && request.resource.data.night.toSet().hasAll(resource.data.night.toSet())
@@ -143,25 +487,25 @@ function supervisorAppend() {
     /* طلبات التبديل: تُنشأ من صاحبتها، ويوافق عليها الطرف الآخر */
     match /swaps/{swapId} {
       /* رئيسة القسم توافق على الطلب أو ترفضه أو تعلّمه كمطبّق — بدون تغيير الأطراف أو الورديتين */
-      allow update: if isHead()
+      allow update: if deptActive('dept1') && (d1Head()
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['status', 'applied', 'appliedAt', 'acceptedBy', 'resolvedAt'])
         && request.resource.data.requesterId == resource.data.requesterId
         && request.resource.data.targetId == resource.data.targetId
         && request.resource.data.from == resource.data.from
-        && request.resource.data.to == resource.data.to;
-      allow read: if signedIn() && (
-        isHead() || isSupervisor()
+        && request.resource.data.to == resource.data.to);
+      allow read: if d1Signed() && (
+        d1Head() || d1Sup()
         || resource.data.requesterUid == request.auth.uid
         || resource.data.targetUid == request.auth.uid
       );
-      allow create: if signedIn()
+      allow create: if deptActive('dept1') && (d1Signed()
         && request.resource.data.requesterUid == request.auth.uid
         && request.resource.data.status == 'pending'
         && request.resource.data.requesterId is string
-        && request.resource.data.targetId is string;
-      allow update: if signedIn() && (
-        isHead()
+        && request.resource.data.targetId is string);
+      allow update: if deptActive('dept1') && (d1Signed() && (
+        d1Head()
         || (
           (request.auth.uid == resource.data.requesterUid || request.auth.uid == resource.data.targetUid)
           && request.resource.data.requesterId == resource.data.requesterId
@@ -174,24 +518,24 @@ function supervisorAppend() {
                 && request.resource.data.status == 'cancelled')
           )
         )
-      );
-      allow delete: if isHead();
+      ));
+      allow delete: if deptActive('dept1') && (d1Head());
     }
 
     /* رغبات التفضيل الشهرية */
     match /wishes/{wishId} {
-      allow read: if signedIn() && (
-        isHead() || isSupervisor() || resource.data.uid == request.auth.uid
+      allow read: if d1Signed() && (
+        d1Head() || d1Sup() || resource.data.uid == request.auth.uid
       );
-      allow create: if signedIn()
+      allow create: if deptActive('dept1') && (d1Signed()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.status == 'pending'
         && request.resource.data.month is string
         && request.resource.data.dateKey is string
         && request.resource.data.type in ['day', 'night', 'both']
-        && !dayLocked(request.resource.data.dateKey);
-      allow update: if !dayLocked(request.resource.data.dateKey) && signedIn() && (
-        isHead() || isSupervisor()
+        && !dayLocked(request.resource.data.dateKey));
+      allow update: if deptActive('dept1') && (!dayLocked(request.resource.data.dateKey) && d1Signed() && (
+        d1Head() || d1Sup()
         || (
           resource.data.uid == request.auth.uid
           && resource.data.status == 'pending'
@@ -199,37 +543,37 @@ function supervisorAppend() {
                .hasOnly(['dateKey', 'month', 'type', 'note', 'status', 'updatedAt'])
           && (request.resource.data.status == 'pending' || request.resource.data.status == 'withdrawn')
         )
-      );
-      allow delete: if signedIn() && (isHead() || isSupervisor()
-        || (resource.data.uid == request.auth.uid && resource.data.status == 'pending'));
+      ));
+      allow delete: if deptActive('dept1') && (d1Signed() && (d1Head() || d1Sup()
+        || (resource.data.uid == request.auth.uid && resource.data.status == 'pending')));
     }
 
     /* إعدادات القسم: قراءة عامة لاسم القسم، وكتابة لرئيسة التمريض */
     /* التوزيعة اليومية: يقرأها الجميع، ويكتبها رئيسة التمريض والمشرفات،
        ولا تُكتب في يوم مضى. */
     match /dists/{dayKey} {
-      allow read: if hasProfile();
-      allow write: if (isHead() || isSupervisor()) && !isPastDay(dayKey);
+      allow read: if d1Profile();
+      allow write: if deptActive('dept1') && ((d1Head() || d1Sup()) && !isPastDay(dayKey));
     }
 
     /* النسخ الاحتياطي: رئيسة التمريض فقط، والمقاطع تحت كل نسخة */
     match /backups/{backupId} {
-      allow read, write: if isHead();
+      allow read, write: if d1Head();
       match /parts/{partId} {
-        allow read, write: if isHead();
+        allow read, write: if d1Head();
       }
     }
 
     match /settings/{docId} {
-      allow read: if true;
-      allow write: if isHead();
+      allow read: if d1Signed();
+      allow write: if deptActive('dept1') && (d1Head());
     }
 
     /* محادثة القسم: كل حساب له ملف يقرأ ويكتب، والحذف لرئيسة التمريض والمشرفات فقط
        النشر باسم الغير ممنوع: الهوية والدور يُقارنان بملف الحساب، والحذف وحده يُسمح به. */
     match /chat/{msgId} {
-      allow read: if hasProfile();
-      allow create: if hasProfile()
+      allow read: if d1Profile();
+      allow create: if deptActive('dept1') && (d1Profile()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.nurseId == profile().nurseId
         && request.resource.data.role == profile().role
@@ -238,63 +582,63 @@ function supervisorAppend() {
         && request.resource.data.text.size() <= 1000
         && request.resource.data.name is string
         && request.resource.data.name.size() <= 80
-        && request.resource.data.createdAt is timestamp;
-      allow update: if false;
-      allow delete: if hasProfile()
-        && (isHead() || isSupervisor());
+        && request.resource.data.createdAt is timestamp);
+      allow update: if deptActive('dept1') && (false);
+      allow delete: if deptActive('dept1') && (d1Profile()
+        && (d1Head() || d1Sup()));
     }
 
 
     /* الرسائل الخاصة: طرفا المحادثة فقط — رئيسة التمريض ليست استثناءً */
     match /dms/{convId} {
-      allow read: if hasProfile() && request.auth.uid in resource.data.members;
-      allow create: if hasProfile()
+      allow read: if d1Profile() && request.auth.uid in resource.data.members;
+      allow create: if deptActive('dept1') && (d1Profile()
         && request.auth.uid in request.resource.data.members
         && request.resource.data.members.size() == 2
         && request.resource.data.memberIds is list
         && request.resource.data.memberIds.size() == 2
-        && request.resource.data.createdAt is timestamp;
-      allow update: if hasProfile()
+        && request.resource.data.createdAt is timestamp);
+      allow update: if deptActive('dept1') && (d1Profile()
         && request.auth.uid in resource.data.members
         && request.resource.data.members == resource.data.members
         && request.resource.data.memberIds == resource.data.memberIds
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastText', 'lastAt', 'lastUid', 'lastName']);
-      allow delete: if false;
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastText', 'lastAt', 'lastUid', 'lastName']));
+      allow delete: if deptActive('dept1') && (false);
 
       match /msgs/{msgId} {
         function dmMember() {
-          return hasProfile()
+          return d1Profile()
             && request.auth.uid in get(/databases/$(database)/documents/dms/$(convId)).data.members;
         }
         allow read: if dmMember();
-        allow create: if dmMember()
+        allow create: if deptActive('dept1') && (dmMember()
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.nurseId == profile().nurseId
           && request.resource.data.text is string
           && request.resource.data.text.size() > 0
           && request.resource.data.text.size() <= 1000
-          && request.resource.data.createdAt is timestamp;
-        allow update, delete: if false;
+          && request.resource.data.createdAt is timestamp);
+        allow update, delete: if deptActive('dept1') && (false);
       }
 
       /* علامة القراءة يكتبها صاحبها فقط */
       match /reads/{uid} {
-        allow read: if hasProfile()
+        allow read: if d1Profile()
           && request.auth.uid in get(/databases/$(database)/documents/dms/$(convId)).data.members;
-        allow write: if hasProfile()
+        allow write: if deptActive('dept1') && (d1Profile()
           && request.auth.uid == uid
-          && request.auth.uid in get(/databases/$(database)/documents/dms/$(convId)).data.members;
+          && request.auth.uid in get(/databases/$(database)/documents/dms/$(convId)).data.members);
       }
     }
 
     /* الجزاءات: الممرضة ترى جزاءاتها فقط، والمشرفة ورئيسة التمريض يرون الكل.
        لا حذف أبداً: الإلغاء يُحفظ مع سبب ووقت ومن قام به. */
     match /penalties/{penId} {
-      allow read: if hasProfile() && (
-        isHead() || isSupervisor() || resource.data.nurseId == profile().nurseId
+      allow read: if d1Profile() && (
+        d1Head() || d1Sup() || resource.data.nurseId == profile().nurseId
       );
-      allow create: if hasProfile()
-        && (isHead() || isSupervisor())
+      allow create: if deptActive('dept1') && (d1Profile()
+        && (d1Head() || d1Sup())
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.status == 'active'
         && request.resource.data.type in ['note', 'warning', 'deduction']
@@ -304,25 +648,25 @@ function supervisorAppend() {
         && request.resource.data.reason.size() <= 600
         && request.resource.data.dateKey is string
         && request.resource.data.dateKey.size() == 10
-        && request.resource.data.createdAt is timestamp;
-      allow update: if hasProfile()
-        && (isHead() || isSupervisor())
+        && request.resource.data.createdAt is timestamp);
+      allow update: if deptActive('dept1') && (d1Profile()
+        && (d1Head() || d1Sup())
         && request.resource.data.nurseId == resource.data.nurseId
         && request.resource.data.createdBy == resource.data.createdBy
         && request.resource.data.status in ['active', 'cancelled']
         && request.resource.data.type in ['note', 'warning', 'deduction']
         && request.resource.data.reason is string
         && request.resource.data.reason.size() >= 3
-        && request.resource.data.reason.size() <= 600;
-      allow delete: if false;
+        && request.resource.data.reason.size() <= 600);
+      allow delete: if deptActive('dept1') && (false);
     }
 
 
     /* التنبيهات: كل تنبيه لصاحبته فقط. تُكتب من الجهاز الذي نفّذ الحدث،
        ولا يقرأها ولا يعلّمها مقروءة إلا صاحبتها. */
     match /notifications/{nid} {
-      allow read: if hasProfile() && resource.data.toUid == request.auth.uid;
-      allow create: if hasProfile()
+      allow read: if d1Profile() && resource.data.toUid == request.auth.uid;
+      allow create: if deptActive('dept1') && (d1Profile()
         && request.resource.data.fromUid == request.auth.uid
         && request.resource.data.toUid is string
         && request.resource.data.toUid != request.auth.uid
@@ -330,28 +674,28 @@ function supervisorAppend() {
         && request.resource.data.text.size() > 0
         && request.resource.data.text.size() <= 200
         && request.resource.data.read == false
-        && request.resource.data.createdAt is timestamp;
-      allow update: if hasProfile()
+        && request.resource.data.createdAt is timestamp);
+      allow update: if deptActive('dept1') && (d1Profile()
         && resource.data.toUid == request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
-        && request.resource.data.read == true;
-      allow delete: if false;
+        && request.resource.data.read == true);
+      allow delete: if deptActive('dept1') && (false);
     }
 
     /* إعدادات القسم: يقرأها الجميع، وتكتبها رئيسة التمريض فقط */
     match /settings/{docId} {
-      allow read: if hasProfile();
-      allow write: if isHead();
+      allow read: if d1Profile();
+      allow write: if deptActive('dept1') && (d1Head());
     }
 
     /* سجل التغييرات: للقراءة فقط من رئيسة التمريض والمشرفات، ولا تعديل ولا حذف */
     match /changelog/{id} {
-      allow read: if isHead() || isSupervisor();
-      allow create: if (isHead() || isSupervisor())
+      allow read: if d1Head() || d1Sup();
+      allow create: if deptActive('dept1') && ((d1Head() || d1Sup())
         && request.resource.data.byUid == request.auth.uid
         && request.resource.data.at is timestamp
-        && request.resource.data.kind is string;
-      allow update, delete: if false;
+        && request.resource.data.kind is string);
+      allow update, delete: if deptActive('dept1') && (false);
     }
 
     match /{document=**} {
@@ -359,5 +703,3 @@ function supervisorAppend() {
     }
   }
 }
-
-

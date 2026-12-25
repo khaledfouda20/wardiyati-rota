@@ -17,6 +17,27 @@
   var auth = null, db = null;
   var DAYS = 'days', SWAPS = 'swaps', STAFF = 'staff', USERS = 'users', CHAT = 'chat', NOTIFS = 'notifications';
 
+  /* ---------- مساحة بيانات القسم ----------
+     كل ما يخصّ القسم (الكادر، الأيام، التوزيعة، الرغبات، التبديلات، المحادثة، الجزاءات)
+     يعيش تحت depts/{deptId}. الهوية فقط (users) تبقى في الجذر، وأكواد الدخول تبقى في
+     الجذر أيضاً لأن البحث عنها يحدث قبل تسجيل الدخول وقبل معرفة القسم. */
+  var GLOBAL_COLS = { users: 1 };
+  function C(name) {
+    if (GLOBAL_COLS[name]) return db.collection(name);
+    var d = state.deptId || 'dept1';
+    return db.collection('depts').doc(d).collection(name);
+  }
+  /* كود الدخول يُكتب مرتين: نسخة عامة يقرأها البحث قبل الدخول، ونسخة داخل القسم
+     ليستطيع رئيس القسم سرد أكواد قسمه فقط. */
+  function setCode(batch, code, payload) {
+    batch.set(db.collection('codes').doc(code), payload, { merge: true });
+    batch.set(C('codes').doc(code), payload, { merge: true });
+  }
+  function delCode(batch, code) {
+    batch.delete(db.collection('codes').doc(code));
+    batch.delete(C('codes').doc(code));
+  }
+
   /* إشعارات الهاتف: لا شيء يُعرض ولا يُحمَّل قبل ضبط معرّف OneSignal */
   var PUSH = { appId: (window.PUSH_APP_ID || '') };
 
@@ -25,6 +46,10 @@
     uid: null,
     me: null,
     role: null,
+    deptId: null,
+    dept: null,
+    isSuper: false,
+    depts: [],
     email: null,
     staff: [],
     assistants: [],
@@ -376,7 +401,7 @@
         '<div class="dist-date-s">جارٍ تحميل التوزيعة…</div></div></div></div>';
     }
     state.distKey = k;
-    return db.collection('dists').doc(k).get().then(function (d) {
+    return C('dists').doc(k).get().then(function (d) {
       var data = (d.exists && d.data()) || {};
       state.dist = { rooms: data.rooms || {}, tasks: data.tasks || {}, carried: false, assist: data.assist || {} };
       if (!Object.keys(state.dist.rooms).length) {
@@ -386,7 +411,7 @@
           chain = chain.then(function (found) {
             if (found) return found;
             var pk = shiftKey(k, -i);
-            return db.collection('dists').doc(pk).get().then(function (pd) {
+            return C('dists').doc(pk).get().then(function (pd) {
               var pv = (pd.exists && pd.data()) || {};
               var filled = Object.keys(pv.rooms || {}).filter(function (x) { return pv.rooms[x] && pv.rooms[x].nurse; });
               if (filled.length) return { rooms: pv.rooms, key: pk };
@@ -475,7 +500,7 @@
     var cur = (state.dist && state.dist.assist) || {};
     var next = { day: (cur.day || []).slice(), night: (cur.night || []).slice() };
     next[t] = ids;
-    return db.collection('dists').doc(k).set({ assist: next }, { merge: true }).then(function () {
+    return C('dists').doc(k).set({ assist: next }, { merge: true }).then(function () {
       if (!state.dist) state.dist = { rooms: {}, tasks: {}, assist: {} };
       state.dist.assist = next;
       renderDist();
@@ -546,7 +571,7 @@
     var mi = monthInfo(), mdays = monthDays();
     var from = H.key(mi.y, mi.m, 1), to = H.key(mi.y, mi.m, mdays);
     try {
-      db.collection('dists')
+      C('dists')
         .where(firebase.firestore.FieldPath.documentId(), '>=', from)
         .where(firebase.firestore.FieldPath.documentId(), '<=', to)
         .onSnapshot(function (snap) {
@@ -725,7 +750,7 @@
   }
   function saveRoom(room, nurseId, fromText) {
     var k = distKey();
-    var ref = db.collection('dists').doc(k);
+    var ref = C('dists').doc(k);
     var force = window.__roomForce === room;
     window.__roomForce = null;
     return ref.get().then(function (doc) {
@@ -776,7 +801,7 @@
     var k = distKey();
     var tasks = JSON.parse(JSON.stringify((state.dist && state.dist.tasks) || {}));
     tasks[nurseId] = list;
-    db.collection('dists').doc(k).set({ tasks: tasks }, { merge: true }).then(function () {
+    C('dists').doc(k).set({ tasks: tasks }, { merge: true }).then(function () {
       if (!state.dist) state.dist = { rooms: {}, tasks: {} };
       state.dist.tasks = tasks;
       logChange('dist', 'مهام ' + k + ' — ' + distNurseName(nurseId) + ': ' + (list.join(', ') || 'بدون'), { day: k });
@@ -1439,7 +1464,7 @@
 
   /* ---------- إعدادات القسم (تُحرَّر من التطبيق ولا تُثبَّت في الكود) ---------- */
   function loadDeptSettings() {
-    return db.collection('settings').doc('dept').get().then(function (doc) {
+    return C('settings').doc('dept').get().then(function (doc) {
       if (!doc.exists) return;
       var st = doc.data() || {};
       if (st.name) D.setDept(st.name);
@@ -1464,7 +1489,7 @@
       detail: detail || ''
     };
     if (extra) { Object.keys(extra).forEach(function (k) { doc[k] = extra[k]; }); }
-    db.collection('changelog').add(doc).catch(function () {});
+    C('changelog').add(doc).catch(function () {});
   }
   function openChangeLog() {
     var box = 'changeLogRows';
@@ -1488,7 +1513,7 @@
     if (!box) return;
     var who = (document.getElementById('clWho') || {}).value || '';
     var day = (document.getElementById('clDay') || {}).value || '';
-    db.collection('changelog').orderBy('at', 'desc').limit(200).get().then(function (qs) {
+    C('changelog').orderBy('at', 'desc').limit(200).get().then(function (qs) {
       var rows = [];
       qs.forEach(function (d) {
         var v = d.data() || {};
@@ -1538,7 +1563,7 @@
 
   var __codes = null;
   function loadCodes() {
-    return db.collection('codes').get().then(function (qs) {
+    return C('codes').get().then(function (qs) {
       __codes = {};
       qs.forEach(function (d) { __codes[d.id] = d.data() || {}; });
       return __codes;
@@ -1629,12 +1654,12 @@
       return sec.auth().signOut();
     }).then(function () {
       var batch = db.batch();
-      batch.set(db.collection('codes').doc(code), { staffId: staffId, email: email }, { merge: true });
+      setCode(batch, code, { staffId: staffId, email: email, deptId: state.deptId });
       batch.set(db.collection(USERS).doc(uid), {
-        nurseId: staffId, role: role, email: email, name: n.name,
+        nurseId: staffId, role: role, email: email, name: n.name, deptId: state.deptId,
         mustChangePassword: true, notify: false
       }, { merge: true });
-      batch.set(db.collection(STAFF).doc(staffId), { uid: uid, email: email, code: code }, { merge: true });
+      batch.set(C(STAFF).doc(staffId), { uid: uid, email: email, code: code }, { merge: true });
       return batch.commit();
     }).then(function () {
       logChange('account', 'إنشاء حساب ' + n.name + ' (' + code + ')', {});
@@ -1665,12 +1690,12 @@
       return sec.auth().signOut();
     }).then(function () {
       var batch = db.batch();
-      batch.set(db.collection('codes').doc(code), { staffId: staffId, email: email }, { merge: true });
+      setCode(batch, code, { staffId: staffId, email: email, deptId: state.deptId });
       batch.set(db.collection(USERS).doc(uid), {
-        nurseId: staffId, role: role, email: email, name: n.name,
+        nurseId: staffId, role: role, email: email, name: n.name, deptId: state.deptId,
         mustChangePassword: true, notify: false
       }, { merge: true });
-      batch.set(db.collection(STAFF).doc(staffId), { uid: uid, email: email, code: code }, { merge: true });
+      batch.set(C(STAFF).doc(staffId), { uid: uid, email: email, code: code }, { merge: true });
       if (oldUid && oldUid !== uid) batch.delete(db.collection(USERS).doc(oldUid));
       return batch.commit();
     }).then(function () {
@@ -1701,7 +1726,7 @@
   var BACKUP_CHUNK = 550000;
 
   function openBackupSheet() {
-    db.collection('backups').orderBy('at', 'desc').limit(BACKUP_MAX).get().then(function (qs) {
+    C('backups').orderBy('at', 'desc').limit(BACKUP_MAX).get().then(function (qs) {
       var rows = [];
       qs.forEach(function (d) {
         var v = d.data() || {};
@@ -1734,9 +1759,9 @@
   function createBackup() {
     toast('جارٍ إنشاء النسخة…');
     return Promise.all([
-      db.collection('days').get(),
-      db.collection('dists').get(),
-      db.collection('settings').get()
+      C('days').get(),
+      C('dists').get(),
+      C('settings').get()
     ]).then(function (res) {
       var payload = { days: {}, dists: {}, settings: {}, at: Date.now() };
       res[0].forEach(function (d) { payload.days[d.id] = d.data(); });
@@ -1745,7 +1770,7 @@
       var json = JSON.stringify(payload);
       var parts = [];
       for (var i = 0; i < json.length; i += BACKUP_CHUNK) parts.push(json.slice(i, i + BACKUP_CHUNK));
-      var ref = db.collection('backups').doc();
+      var ref = C('backups').doc();
       var meta = {
         at: nowTs(), by: state.uid, byName: (nurseById(state.me) || {}).name || '',
         size: json.length, chunks: parts.length,
@@ -1758,14 +1783,14 @@
       return Promise.all(writes).then(function () { return ref.id; });
     }).then(function (id) {
       logChange('backup', 'نسخة احتياطية جديدة', {});
-      return db.collection('backups').orderBy('at', 'desc').get().then(function (qs) {
+      return C('backups').orderBy('at', 'desc').get().then(function (qs) {
         var ids = [];
         qs.forEach(function (d) { ids.push(d.id); });
         var old = ids.slice(BACKUP_MAX);
         return Promise.all(old.map(function (x) {
-          return db.collection('backups').doc(x).collection('parts').get().then(function (ps) {
+          return C('backups').doc(x).collection('parts').get().then(function (ps) {
             return Promise.all([].map.call(ps.docs, function (p) { return p.ref.delete(); }));
-          }).then(function () { return db.collection('backups').doc(x).delete(); });
+          }).then(function () { return C('backups').doc(x).delete(); });
         })).then(function () { return id; });
       });
     }).then(function () {
@@ -1775,7 +1800,7 @@
   }
 
   function loadBackup(id) {
-    return db.collection('backups').doc(id).get().then(function (d) {
+    return C('backups').doc(id).get().then(function (d) {
       if (!d.exists) throw new Error('NO_BACKUP');
       var meta = d.data() || {};
       var ps = [];
@@ -1808,14 +1833,14 @@
       var skippedDays = 0;
       Object.keys(b.data.days || {}).forEach(function (k) {
         if (k < todayKey()) { skippedDays++; return; }
-        batch.set(db.collection('days').doc(k), b.data.days[k] || {}); n++;
+        batch.set(C('days').doc(k), b.data.days[k] || {}); n++;
       });
       var skipped = 0;
       Object.keys(b.data.dists || {}).forEach(function (k) {
         if (k < todayKey()) { skipped++; return; }
-        batch.set(db.collection('dists').doc(k), b.data.dists[k] || {}); n++;
+        batch.set(C('dists').doc(k), b.data.dists[k] || {}); n++;
       });
-      Object.keys(b.data.settings || {}).forEach(function (k) { batch.set(db.collection('settings').doc(k), b.data.settings[k] || {}); n++; });
+      Object.keys(b.data.settings || {}).forEach(function (k) { batch.set(C('settings').doc(k), b.data.settings[k] || {}); n++; });
       if (n > 450) { toast('النسخة أكبر من حد العملية الواحدة'); return; }
       return batch.commit().then(function () {
         logChange('backup', 'استعادة نسخة', {});
@@ -1864,8 +1889,8 @@
       updatedAt: nowTs(),
       updatedBy: state.me
     };
-    db.collection('settings').doc('dept').set(payload, { merge: true }).then(function () {
-      db.collection('changelog').add({
+    C('settings').doc('dept').set(payload, { merge: true }).then(function () {
+      C('changelog').add({
         at: nowTs(), by: state.me, byUid: state.uid, byName: (nurseById(state.me) || {}).name || '',
         kind: 'settings', detail: 'تعديل إعدادات القسم'
       }).catch(function () {});
@@ -1906,7 +1931,7 @@
   }
   function loadAshift(k) {
     state.ashiftKey = k;
-    return db.collection('dists').doc(k).get().then(function (doc) {
+    return C('dists').doc(k).get().then(function (doc) {
       var v = (doc.exists && doc.data()) || {};
       var a = v.ashift || {};
       state.ashift = { day: (a.day || []).slice(), night: (a.night || []).slice() };
@@ -1918,7 +1943,7 @@
     var cur = ashiftOf();
     var i = cur[t].indexOf(id);
     if (i >= 0) cur[t].splice(i, 1); else cur[t].push(id);
-    return db.collection('dists').doc(k).set({ ashift: cur }, { merge: true }).then(function () {
+    return C('dists').doc(k).set({ ashift: cur }, { merge: true }).then(function () {
       state.ashift = cur;
       var box = document.getElementById('assistBlocks');
       if (box) box.innerHTML = assistBlocksHTML(k);
@@ -2086,6 +2111,209 @@
     if (chip && chip.scrollIntoView) { try { chip.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) { } }
   }
 
+  /* ---------- الأقسام: شاشة المالك ----------
+     قسم واحد = مساحة بيانات مستقلة تحت depts/{id}. المالك وحده يرى هذه الشاشة،
+     ويرى عدادات استخدام فقط: عدد الحسابات، لا محتوى، ولا رسائل خاصة. */
+  function deptActiveNow(d) {
+    if (!d) return false;
+    if (d.status && d.status !== 'active') return false;
+    var end = d.endsAt || '';
+    if (!end) return true;
+    return end >= todayKey();
+  }
+  function keyPlusMonths(months) {
+    var d = new Date();
+    d.setMonth(d.getMonth() + months);
+    return H.keyOf(d);
+  }
+  function paintDeptBanner() {
+    var b = document.getElementById('deptBanner');
+    if (!b) {
+      b = document.createElement('div');
+      b.id = 'deptBanner';
+      b.className = 'dept-banner';
+      b.hidden = true;
+      var main = document.getElementById('main');
+      if (main && main.parentNode) main.parentNode.insertBefore(b, main);
+    }
+    var d = state.dept;
+    var active = deptActiveNow(d);
+    b.hidden = active || !d;
+    if (!b.hidden) {
+      var tail = d.endsAt ? (' — انتهى في ' + d.endsAt) : '';
+      b.textContent = (d.status === 'suspended' ? 'القسم موقوف — للقراءة فقط' : 'اشتراك القسم منتهٍ — للقراءة فقط') + tail;
+    }
+  }
+  function subscribeDeptDoc() {
+    if (!state.deptId) return;
+    db.collection('departments').doc(state.deptId).onSnapshot(function (snap) {
+      state.dept = snap.exists ? snap.data() : null;
+      if (state.dept && state.dept.name) D.setDept(state.dept.name);
+      applyDept();
+      paintDeptBanner();
+      if (state.view === 'depts') renderDepts();
+    }, function (e) { if (window.console) console.error(e); });
+  }
+  function subscribeDepartmentsList() {
+    if (!state.isSuper) return;
+    db.collection('departments').onSnapshot(function (snap) {
+      var out = [];
+      snap.forEach(function (doc) { var v = doc.data() || {}; v.id = doc.id; out.push(v); });
+      out.sort(function (a, b) { return String(a.createdAt && a.createdAt.seconds || 0) - String(b.createdAt && b.createdAt.seconds || 0); });
+      state.depts = out;
+      if (state.view === 'depts') renderDepts();
+    }, function (e) { if (window.console) console.error(e); });
+  }
+  /* عدّاد الحسابات: قراءة فقط، بلا محتوى */
+  function countDeptAccounts(deptId, cb) {
+    db.collection(USERS).where('deptId', '==', deptId).get().then(function (qs) {
+      cb(qs.size);
+    }).catch(function () { cb(0); });
+  }
+  function renderDepts() {
+    var box = document.getElementById('view-depts');
+    if (!box) return;
+    if (!state.isSuper) { box.innerHTML = ''; return; }
+    var rows = (state.depts || []).map(function (d) {
+      var active = deptActiveNow(d);
+      var label = active ? 'شغال' : (d.status === 'suspended' ? 'موقوف' : 'منتهي');
+      return '<div class="dept-row">' +
+        '<div class="dept-main">' +
+          '<div class="dept-name">' + esc(d.name || d.id) + ' <span class="dstat ' + (active ? 'on' : 'off') + '">' + label + '</span></div>' +
+          '<div class="dept-sub num">' + esc(d.prefix || '') + ' · ' + esc(d.startsAt || '—') + ' ← ' + esc(d.endsAt || '—') + ' · <span id="dc-' + esc(d.id) + '">…</span> حساب</div>' +
+        '</div>' +
+        '<div class="dept-acts">' +
+          '<button type="button" class="btn btn-ghost" data-action="dept-extend" data-id="' + esc(d.id) + '">تمديد</button>' +
+          '<button type="button" class="btn btn-ghost" data-action="dept-toggle" data-id="' + esc(d.id) + '">' + (active ? 'إيقاف' : 'تشغيل') + '</button>' +
+        '</div></div>';
+    }).join('');
+    box.innerHTML =
+      '<div class="card card-tight" style="margin-bottom:10px">' +
+        '<div class="sec-head"><span class="sec-title">الأقسام</span>' +
+        '<span class="sec-note"><span class="num">' + (state.depts || []).length + '</span> قسم</span></div>' +
+        '<div class="small muted" style="margin-bottom:10px">كل قسم مساحة بيانات مستقلة: الكادر والتوزيعة والرغبات والمحادثة. الإيقاف يجعله للقراءة فقط ولا يمسح شيئاً. الرسائل الخاصة بين الأعضاء لا تُقرأ من هنا.</div>' +
+        '<button type="button" class="btn btn-primary btn-block" data-action="dept-new">قسم جديد</button>' +
+      '</div>' +
+      '<div class="card card-tight">' + (rows || '<div class="dist-empty">لا أقسام بعد</div>') + '</div>';
+    (state.depts || []).forEach(function (d) {
+      countDeptAccounts(d.id, function (n) {
+        var el = document.getElementById('dc-' + d.id);
+        if (el) el.textContent = n;
+      });
+    });
+  }
+  function openNewDept() {
+    if (!state.isSuper) return;
+    openSheet(sheetHead('قسم جديد', 'اسم القسم وحساب رئيسه ومدة الاشتراك') +
+      '<label class="gate-lbl" for="ndName">اسم القسم</label>' +
+      '<input class="gate-in" id="ndName" type="text" placeholder="مثال: قسم الحضانات" autocomplete="off">' +
+      '<label class="gate-lbl" for="ndPrefix">بادئة الأكواد</label>' +
+      '<input class="gate-in num" id="ndPrefix" type="text" placeholder="icu" maxlength="6" autocapitalize="off" autocorrect="off" spellcheck="false">' +
+      '<div class="small muted" style="margin:-6px 2px 12px">حروف إنجليزية صغيرة. أكواد حسابات القسم تبدأ بها: icu-n001</div>' +
+      '<label class="gate-lbl" for="ndHead">اسم رئيس القسم</label>' +
+      '<input class="gate-in" id="ndHead" type="text" placeholder="مثال: أمل حسن" autocomplete="off">' +
+      '<label class="gate-lbl" for="ndCode">كود دخول رئيس القسم</label>' +
+      '<input class="gate-in num" id="ndCode" type="text" placeholder="icu-head" autocapitalize="off" autocorrect="off" spellcheck="false">' +
+      '<label class="gate-lbl" for="ndStart">بداية الاشتراك</label>' +
+      '<input class="gate-in num" id="ndStart" type="date" value="' + todayKey() + '">' +
+      '<label class="gate-lbl" for="ndEnd">نهاية الاشتراك</label>' +
+      '<input class="gate-in num" id="ndEnd" type="date" value="' + keyPlusMonths(12) + '">' +
+      '<button type="button" class="btn btn-primary btn-block" style="margin-top:14px" data-action="dept-create">إنشاء القسم</button>');
+  }
+  function createDepartment() {
+    if (!state.isSuper) return;
+    var g = function (id) { var el = document.getElementById(id); return el ? String(el.value || '').trim() : ''; };
+    var name = g('ndName'), prefix = g('ndPrefix').toLowerCase(), headName = g('ndHead');
+    var headCode = g('ndCode').toLowerCase().replace(/\s+/g, ''), startsAt = g('ndStart'), endsAt = g('ndEnd');
+    if (name.length < 3) { toast('اسم القسم قصير جداً'); return; }
+    if (!/^[a-z]{2,6}$/.test(prefix)) { toast('البادئة: حروف إنجليزية من 2 إلى 6'); return; }
+    if (headName.length < 3) { toast('اسم رئيس القسم قصير جداً'); return; }
+    if (!/^[a-z0-9-]{3,24}$/.test(headCode)) { toast('كود الرئيس: حروف إنجليزية صغيرة وأرقام وشرطة'); return; }
+    if (!startsAt || !endsAt || endsAt < startsAt) { toast('راجع تاريخي البداية والنهاية'); return; }
+    var deptId = 'dept-' + prefix;
+    var clash = (state.depts || []).filter(function (d) { return d.id === deptId || d.prefix === prefix; });
+    if (clash.length) { toast('البادئة مستخدمة بالفعل'); return; }
+    var btn = document.querySelector('[data-action="dept-create"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'جارٍ الإنشاء…'; }
+    var pass = tempPassword();
+    var email = headCode + '@rota.local';
+    var sec = creatorApp(), uid = '';
+    sec.auth().createUserWithEmailAndPassword(email, pass).then(function (cred) {
+      uid = cred.user.uid;
+      return sec.auth().signOut();
+    }).then(function () {
+      var batch = db.batch();
+      batch.set(db.collection('departments').doc(deptId), {
+        name: name, prefix: prefix, status: 'active', startsAt: startsAt, endsAt: endsAt,
+        createdAt: nowTs(), createdBy: state.uid, headUid: uid, headCode: headCode, headName: headName
+      });
+      batch.set(db.collection(USERS).doc(uid), {
+        nurseId: headCode, role: 'head', email: email, name: headName, deptId: deptId,
+        mustChangePassword: true, notify: false
+      });
+      batch.set(db.collection('codes').doc(headCode), { staffId: headCode, email: email, deptId: deptId });
+      batch.set(db.collection('depts').doc(deptId).collection('codes').doc(headCode), { staffId: headCode, email: email, deptId: deptId });
+      batch.set(db.collection('depts').doc(deptId).collection('staff').doc(headCode), { name: headName, code: headCode, role: 'head', order: 0, job: 'إدارة التمريض', uid: uid });
+      batch.set(db.collection('depts').doc(deptId).collection('settings').doc('dept'), { name: name });
+      return batch.commit();
+    }).then(function () {
+      accountSheet('تم إنشاء القسم', name + ' · رئيس القسم ' + headName, headCode, pass,
+        'القسم فارغ الآن. تُسلَّم بيانات الدخول لرئيس القسم مرة واحدة، ويُطلب تغيير كلمة المرور في أول دخول.');
+    }).catch(function (e) {
+      if (window.console) console.error(e);
+      if (btn) { btn.disabled = false; btn.textContent = 'إنشاء القسم'; }
+      toast(e && e.code === 'auth/email-already-in-use' ? 'كود الرئيس مستخدم بالفعل' : 'تعذّر إنشاء القسم');
+    });
+  }
+  function openDeptExtend(id) {
+    if (!state.isSuper) return;
+    var d = (state.depts || []).filter(function (x) { return x.id === id; })[0];
+    if (!d) return;
+    openSheet(sheetHead('تمديد الاشتراك', esc(d.name || id)) +
+      '<div class="small muted" style="margin-bottom:10px">النهاية الحالية: <b class="num">' + esc(d.endsAt || '—') + '</b></div>' +
+      [1, 3, 6, 12].map(function (m) {
+        return '<button type="button" class="btn btn-ghost btn-block" style="margin-bottom:8px" data-action="dept-extend-go" data-id="' + esc(id) + '" data-months="' + m + '">+' + m + ' شهر</button>';
+      }).join(''));
+  }
+  function extendDepartment(id, months) {
+    if (!state.isSuper) return;
+    var d = (state.depts || []).filter(function (x) { return x.id === id; })[0];
+    if (!d) return;
+    var base = (d.endsAt && d.endsAt >= todayKey()) ? d.endsAt : todayKey();
+    var p = base.split('-');
+    var dt = new Date(+p[0], +p[1] - 1, +p[2]);
+    dt.setMonth(dt.getMonth() + months);
+    var endsAt = H.keyOf(dt);
+    db.collection('departments').doc(id).update({ endsAt: endsAt, status: 'active' }).then(function () {
+      closeSheet();
+      toast('تم التمديد إلى ' + endsAt);
+    }).catch(function (e) { if (window.console) console.error(e); toast('تعذّر التمديد'); });
+  }
+  function toggleDepartment(id) {
+    if (!state.isSuper) return;
+    var d = (state.depts || []).filter(function (x) { return x.id === id; })[0];
+    if (!d) return;
+    var active = deptActiveNow(d);
+    var next = active ? 'suspended' : 'active';
+    if (id === state.deptId && active) { toast('لا يمكن إيقاف قسمك الحالي'); return; }
+    db.collection('departments').doc(id).update({ status: next }).then(function () {
+      toast(next === 'active' ? 'تم تشغيل القسم' : 'تم إيقاف القسم — للقراءة فقط');
+    }).catch(function (e) { if (window.console) console.error(e); toast('تعذّر التغيير'); });
+  }
+  function departmentsCard() {
+    if (!state.isSuper) return '';
+    return '<div class="card card-tight" style="margin-bottom:10px;display:flex;gap:10px;align-items:center">' +
+      '<div style="flex:1;min-width:0"><div class="sec-title">الأقسام</div>' +
+      '<div class="small muted">أقسام التطبيق، ومدد الاشتراك، والإيقاف</div></div>' +
+      '<button type="button" class="btn btn-ghost" style="min-height:40px;font-size:12.5px;padding:0 12px" data-action="qv" data-view="depts">فتح</button></div>';
+  }
+  /* بادئة أكواد القسم: قسمك الأول بلا بادئة، وكل قسم جديد له بادئة تمنع تعارض الأكواد */
+  function deptCode(code) {
+    var p = (state.dept && state.dept.prefix) || '';
+    if (!p || state.deptId === 'dept1') return code;
+    return code.indexOf(p + '-') === 0 ? code : p + '-' + code;
+  }
+
   function renderAdmin() {
     if (state.role === 'supervisor') { renderAdminSup(); return; }
     if (state.role !== 'head') { $('#view-admin').innerHTML = ''; return; }
@@ -2121,7 +2349,7 @@
         '<span class="sec-title">إدارة الفريق</span>' +
         '<button type="button" class="btn btn-ghost" data-action="qv" data-view="staff" style="min-height:34px;font-size:12px">الفريق</button>' +
       '</div>' +
-      deptSettingsCard() + accountsCard() + backupCard() + changeLogCard() +
+      departmentsCard() + deptSettingsCard() + accountsCard() + backupCard() + changeLogCard() +
       fairnessCard() +
       '<div class="card card-tight" style="margin-bottom:10px"><div class="sec-head">' +
         '<span class="sec-title">تجاوزات تنبيهات الوردية</span>' +
@@ -2322,7 +2550,7 @@
     var me = nurseById(state.me) || {};
     var btn = $('[data-action="cancel-send"]');
     if (btn) { btn.disabled = true; btn.textContent = 'جارٍ الإرسال…'; }
-    db.collection(SWAPS).add({
+    C(SWAPS).add({
       type: 'cancel',
       nurseId: state.me,
       nurseName: me.name || '',
@@ -2351,13 +2579,13 @@
     });
   }
   function withdrawCancel(id) {
-    db.collection(SWAPS).doc(id).update({ status: 'cancelled', resolvedAt: nowTs() })
+    C(SWAPS).doc(id).update({ status: 'cancelled', resolvedAt: nowTs() })
       .then(function () { toast('تم سحب طلب الإلغاء'); render(); })
       .catch(function (e) { if (window.console) console.error(e); toast('تعذّر سحب الطلب'); });
   }
   /* الموافقة على الإلغاء تحذفها من وردية اليوم ومن توزيعتها، ثم تُسجَّل */
   function clearDistOf(nurseId, dateKey) {
-    var ref = db.collection('dists').doc(dateKey);
+    var ref = C('dists').doc(dateKey);
     return ref.get().then(function (snap) {
       if (!snap.exists) return null;
       var v = snap.data() || {};
@@ -2393,7 +2621,7 @@
       var arr0 = v[t] || [];
       /* لا نحذف إلا الوردية التي رُفع عليها الطلب فعلاً. إن تغيّر يومها منذ الطلب لا نلمس شيئاً. */
       if (arr0.indexOf(s.nurseId) === -1) {
-        return db.collection(SWAPS).doc(id).update({
+        return C(SWAPS).doc(id).update({
           status: 'stale', decidedBy: state.uid, decidedAt: nowTs(), resolvedAt: nowTs()
         }).then(function () {
           logChange('swap', 'طلب إلغاء لم يعد مطابقاً للجدول — ' + s.dateKey + ' · ' + (s.nurseName || s.nurseId), { day: s.dateKey, nurse: s.nurseId });
@@ -2406,7 +2634,7 @@
       payload[t] = arr0.filter(function (x) { return x !== s.nurseId; });
       var batch = db.batch();
       batch.set(ref, payload, { merge: true });
-      batch.update(db.collection(SWAPS).doc(id), {
+      batch.update(C(SWAPS).doc(id), {
         status: 'approved', decidedBy: state.uid, decidedAt: nowTs(), resolvedAt: nowTs()
       });
       return batch.commit();
@@ -2423,7 +2651,7 @@
     if (state.role !== 'head') { toast('رفض الإلغاء لإدارة التمريض'); return; }
     var s = cancelById(id);
     if (!s || s.status !== 'pending') return;
-    db.collection(SWAPS).doc(id).update({
+    C(SWAPS).doc(id).update({
       status: 'rejected', decidedBy: state.uid, decidedAt: nowTs(), resolvedAt: nowTs()
     }).then(function () {
       logChange('swap', 'رفض إلغاء وردية ' + s.dateKey + ' — ' + (s.nurseName || s.nurseId), { day: s.dateKey, nurse: s.nurseId });
@@ -2539,7 +2767,7 @@
 
   function savePhoto(data) {
     if (!data || data.length > 190000) { toast('الصورة كبيرة — يُرجى اختيار صورة أخرى'); return; }
-    db.collection(STAFF).doc(state.me).update({ photo: data }).then(function () {
+    C(STAFF).doc(state.me).update({ photo: data }).then(function () {
       toast('تم حفظ الصورة');
       closeSheet(); openAccount();
     }).catch(function (e) {
@@ -2549,7 +2777,7 @@
   }
 
   function removePhoto() {
-    db.collection(STAFF).doc(state.me).update({ photo: '' }).then(function () {
+    C(STAFF).doc(state.me).update({ photo: '' }).then(function () {
       toast('تم إزالة الصورة');
       closeSheet(); openAccount();
     }).catch(function (e) {
@@ -2585,7 +2813,7 @@
       }).join(''));
   }
   function setSup(k, code) {
-    var ref = db.collection('days').doc(k);
+    var ref = C('days').doc(k);
     ref.set({ supervisor: code || '', supUpdatedAt: nowTs(), supUpdatedBy: state.uid }, { merge: true }).then(function () {
       if (!state.assignments[k]) state.assignments[k] = H.emptyDay();
       state.assignments[k].supervisor = code || '';
@@ -2642,7 +2870,7 @@
   function setDuty(k, t, code) {
     var f = dutyField(t), payload = {};
     payload[f] = code || '';
-    db.collection('days').doc(k).set(payload, { merge: true }).then(function () {
+    C('days').doc(k).set(payload, { merge: true }).then(function () {
       if (!state.assignments[k]) state.assignments[k] = H.emptyDay();
       state.assignments[k][f] = code || '';
       closeSheet();
@@ -2928,6 +3156,8 @@
     var code = (codeEl.value || '').trim().toLowerCase().replace(/\s+/g, '');
     if (name.length < 3) { toast('الاسم قصير جداً'); return; }
     if (!/^[a-z0-9]{3,20}$/.test(code)) { toast('الكود: من 3 إلى 20 حرفاً إنجليزياً صغيراً أو رقماً'); return; }
+    code = deptCode(code);
+    if (!/^[a-z0-9-]{3,24}$/.test(code)) { toast('الكود غير مناسب لهذا القسم'); return; }
     var clash = staffPool().concat([D.HEAD]).filter(function (x) {
       return String(x.code || '') === code || String(x.id) === code;
     });
@@ -2938,7 +3168,7 @@
     var btn = $('[data-action="save-new-staff"]');
     if (btn) { btn.disabled = true; btn.textContent = 'جارٍ الحفظ…'; }
     var rec = { id: code, name: name, code: code, role: role, order: order, job: role === 'supervisor' ? 'إشراف تمريض' : 'تمريض' };
-    db.collection(STAFF).doc(code).set({ name: name, code: code, job: rec.job, role: role, order: order }).then(function () {
+    C(STAFF).doc(code).set({ name: name, code: code, job: rec.job, role: role, order: order }).then(function () {
       logChange('staff', 'إضافة ' + (role === 'supervisor' ? 'إشراف' : 'عضو') + ': ' + name + ' (' + code + ')', {});
       var makeAcc = $('#nsAcc') ? $('#nsAcc').checked : true;
       if (!makeAcc) { closeSheet(); toast('أُضيفت ' + name.split(' ')[0]); return; }
@@ -2971,16 +3201,18 @@
     var code = (codeEl.value || '').trim().toLowerCase().replace(/\s+/g, '');
     if (name.length < 3) { toast('الاسم قصير جداً'); return; }
     if (!/^[a-z0-9]{3,20}$/.test(code)) { toast('الكود: من 3 إلى 20 حرفاً إنجليزياً صغيراً أو رقماً'); return; }
+    code = deptCode(code);
+    if (!/^[a-z0-9-]{3,24}$/.test(code)) { toast('الكود غير مناسب لهذا القسم'); return; }
     var clash = D.STAFF.concat([D.HEAD]).filter(function (x) { return x.id !== id && String(x.code || '') === code; });
     if (clash.length) { toast('هذا الكود مستخدم بالفعل'); return; }
 
     var oldCode = n.code || id;
     var email = n.email || (oldCode + '@rota.local');
     var batch = db.batch();
-    batch.set(db.collection(STAFF).doc(id), { name: name, code: code }, { merge: true });
+    batch.set(C(STAFF).doc(id), { name: name, code: code }, { merge: true });
     if (oldCode !== code) {
-      batch.set(db.collection('codes').doc(code), { email: email, staffId: id }, { merge: true });
-      batch.delete(db.collection('codes').doc(oldCode));
+      setCode(batch, code, { email: email, staffId: id, deptId: state.deptId });
+      delCode(batch, oldCode);
     }
     var btn = $('[data-action="save-staff"]');
     if (btn) { btn.disabled = true; btn.textContent = 'جارٍ الحفظ…'; }
@@ -3122,7 +3354,7 @@
     if (name.length < 3) { ownErr('الاسم قصير جداً'); return; }
     var btn = $('[data-action="save-own-name"]');
     if (btn) { btn.disabled = true; btn.textContent = 'جارٍ الحفظ…'; }
-    db.collection(STAFF).doc(state.me).set({ name: name }, { merge: true }).then(function () {
+    C(STAFF).doc(state.me).set({ name: name }, { merge: true }).then(function () {
       closeSheet();
       toast('تم تحديث اسمك');
     }).catch(function (e) {
@@ -3153,6 +3385,7 @@
     if (!el) return;
     var code = (el.value || '').trim().toLowerCase().replace(/\s+/g, '');
     if (!/^[a-z0-9]{3,20}$/.test(code)) { ownErr('الكود: من 3 إلى 20 حرفاً إنجليزياً صغيراً أو رقماً'); return; }
+    code = deptCode(code);
     var me = nurseById(state.me);
     var oldCode = String(me.code || state.me);
     if (code === oldCode) { ownErr('هذا هو كودك الحالي'); return; }
@@ -3160,9 +3393,9 @@
     if (clash.length) { ownErr('هذا الكود مستخدم بالفعل'); return; }
     var email = me.email || (oldCode + '@rota.local');
     var batch = db.batch();
-    batch.set(db.collection(STAFF).doc(state.me), { code: code }, { merge: true });
-    batch.set(db.collection('codes').doc(code), { email: email, staffId: state.me }, { merge: true });
-    batch.delete(db.collection('codes').doc(oldCode));
+    batch.set(C(STAFF).doc(state.me), { code: code }, { merge: true });
+    setCode(batch, code, { email: email, staffId: state.me, deptId: state.deptId });
+    delCode(batch, oldCode);
     var btn = $('[data-action="save-own-code"]');
     if (btn) { btn.disabled = true; btn.textContent = 'جارٍ الحفظ…'; }
     batch.commit().then(function () {
@@ -3234,7 +3467,7 @@
     if (!el) return;
     var v = (el.value || '').trim().replace(/\s+/g, ' ');
     if (v.length < 3) { ownErr('الاسم قصير جداً'); return; }
-    db.collection('settings').doc('dept').set({ name: v }, { merge: true })
+    C('settings').doc('dept').set({ name: v }, { merge: true })
       .then(function () { D.setDept(v); applyDept(); closeSheet(); toast('تم تحديث اسم القسم'); })
       .catch(function (e) { if (window.console) console.error(e); ownErr('تعذّر الحفظ — يُرجى إعادة المحاولة'); });
   }
@@ -3471,7 +3704,7 @@
       items.forEach(function (w) {
         var st = dayState[w.dateKey];
         if (st) wishApplyCore(w, st);
-        batch.update(db.collection('wishes').doc(w.id), {
+        batch.update(C('wishes').doc(w.id), {
           status: 'approved', applied: true, appliedAt: nowTs(),
           reviewedBy: state.uid, reviewedAt: nowTs()
         });
@@ -3511,7 +3744,7 @@
     var items = monthPendingWishes(nurseId);
     var batch = db.batch();
     items.forEach(function (w) {
-      batch.update(db.collection('wishes').doc(w.id), {
+      batch.update(C('wishes').doc(w.id), {
         status: 'rejected', rejectReason: reason, reviewedBy: state.uid, reviewedAt: nowTs()
       });
     });
@@ -3626,7 +3859,7 @@
     };
 
     if (d.id) {
-      db.collection('wishes').doc(d.id).update({
+      C('wishes').doc(d.id).update({
         dateKey: dk, month: mk, type: d.type, note: note, updatedAt: nowTs()
       }).then(done).catch(failed);
     } else {
@@ -3638,14 +3871,14 @@
             tw.status !== 'withdrawn' && tw.status !== 'rejected') { twin = tw; break; }
       }
       if (twin) {
-        db.collection('wishes').doc(twin.id).update({ type: d.type, note: note, updatedAt: nowTs() })
+        C('wishes').doc(twin.id).update({ type: d.type, note: note, updatedAt: nowTs() })
           .then(function () { closeSheet(); toast('تم حفظ التعديل'); })
           .catch(failed);
         return;
       }
       /* معرّف ثابت من عضو الطاقم واليوم: رغبة واحدة لكل يوم مهما تكرّرت الضغطة،
          والكتابة الثانية تستبدل الأولى بدل أن تصنع ثانية. «Long مع Night» هو طريق طلب الورديتين. */
-      var wishDoc = db.collection('wishes').doc(state.uid + '_' + dk);
+      var wishDoc = C('wishes').doc(state.uid + '_' + dk);
       wishDoc.set({
         uid: state.uid,
         nurseId: state.me,
@@ -3669,7 +3902,7 @@
   function withdrawWish(id) {
     var w = wishById(id);
     if (!w) return;
-    db.collection('wishes').doc(id).update({ status: 'withdrawn', updatedAt: nowTs() })
+    C('wishes').doc(id).update({ status: 'withdrawn', updatedAt: nowTs() })
       .then(function () { closeSheet(); toast('تم سحب الطلب'); })
       .catch(function (e) { if (window.console) console.error(e); toast('تعذّر سحب الطلب'); });
   }
@@ -3696,7 +3929,7 @@
       var st = { day: (v.day || []).slice(), night: (v.night || []).slice(), status: v.status || 'published' };
       var added = wishApplyCore(w, st);
       var batch = db.batch();
-      batch.update(db.collection('wishes').doc(id), {
+      batch.update(C('wishes').doc(id), {
         status: 'approved', applied: true, appliedAt: nowTs(),
         reviewedBy: state.uid, reviewedAt: nowTs()
       });
@@ -3768,7 +4001,7 @@
         updatedAt: nowTs(), updatedBy: state.uid
       }, { merge: true }).then(function () { return { already: false, added: added }; });
     }).then(function (r) {
-      return db.collection('wishes').doc(id).update({ applied: true, appliedAt: nowTs() }).then(function () { return r; });
+      return C('wishes').doc(id).update({ applied: true, appliedAt: nowTs() }).then(function () { return r; });
     }).then(function (r) {
       closeSheet();
       toast(r.already ? 'كانت مسجّلة بالفعل'
@@ -3796,7 +4029,7 @@
     var el = $('#rejReason');
     var reason = el ? el.value.trim().slice(0, 200) : '';
     if (!reason) { wishErr('يُرجى كتابة سبب قصير'); return; }
-    db.collection('wishes').doc(id).update({
+    C('wishes').doc(id).update({
       status: 'rejected', rejectReason: reason, reviewedBy: state.uid, reviewedAt: nowTs()
     }).then(function () {
       var w = wishById(id);
@@ -3815,7 +4048,7 @@
   }
   /* ---------- الإجراءات ---------- */
   function nowTs() { return firebase.firestore.FieldValue.serverTimestamp(); }
-  function dayRef(k) { return db.collection(DAYS).doc(k); }
+  function dayRef(k) { return C(DAYS).doc(k); }
 
   /* حدود نافذة الأيام: أول الشهر قبل 12 شهراً إلى آخر الشهر السادس القادم */
   function dayWindow() {
@@ -3885,6 +4118,7 @@
   }
 
   function setView(v) {
+    if (v === 'depts' && !state.isSuper) v = 'home';
     if (v === 'admin' && state.role !== 'head' && state.role !== 'supervisor') v = 'home';
     if (v === 'staff' && state.role !== 'head' && state.role !== 'supervisor') v = 'home';
     if (v === 'wish' && !state.wishInit) {
@@ -3909,7 +4143,7 @@
       byName: me ? me.name : 'إدارة التمريض'
     };
     if (reason) entry.reason = reason;
-    return db.collection('dayLocks').doc(k).set({
+    return C('dayLocks').doc(k).set({
       locked: locked,
       updatedAt: nowTs(),
       updatedBy: state.uid,
@@ -3935,7 +4169,7 @@
     if (!missing.length) return;
     var batch = db.batch();
     missing.forEach(function (k) {
-      batch.set(db.collection('dayLocks').doc(k), {
+      batch.set(C('dayLocks').doc(k), {
         locked: true,
         auto: true,
         updatedAt: nowTs(),
@@ -4137,7 +4371,7 @@
       status: state.dayStatus[s.to.dateKey] || 'published',
       appliedSwap: s.id, updatedAt: nowTs(), updatedBy: state.uid
     }, { merge: true });
-    batch.update(db.collection(SWAPS).doc(s.id), { applied: true, appliedAt: nowTs() });
+    batch.update(C(SWAPS).doc(s.id), { applied: true, appliedAt: nowTs() });
     return batch.commit();
   }
 
@@ -4154,7 +4388,7 @@
     s.applied = false;
     render();
     /* swap-await-head: القبول لا يغيّر الجدول. التبديل ينتظر موافقة الإدارة. */
-    db.collection(SWAPS).doc(id).update({ status: 'accepted', resolvedAt: nowTs(), applied: false, acceptedBy: state.uid })
+    C(SWAPS).doc(id).update({ status: 'accepted', resolvedAt: nowTs(), applied: false, acceptedBy: state.uid })
       .then(function () {
         try {
           notifyReviewers('swap', 'تبديل بانتظار موافقتك · ' +
@@ -4199,7 +4433,7 @@
       if (state.swaps[i].id === id) state.swaps[i].status = status;
     }
     render();
-    db.collection(SWAPS).doc(id).update({ status: status, resolvedAt: nowTs() })
+    C(SWAPS).doc(id).update({ status: status, resolvedAt: nowTs() })
       .then(function () { toast(status === 'declined' ? 'تم رفض الطلب' : 'تم إلغاء الطلب'); })
       .catch(fail);
   }
@@ -4213,7 +4447,7 @@
     var btn = $('[data-action="wiz-send"]');
     if (btn) { btn.disabled = true; btn.textContent = 'جارٍ الإرسال…'; }
 
-    db.collection(SWAPS).add({
+    C(SWAPS).add({
       requesterId: state.me,
       targetId: w.target,
       requesterUid: state.uid,
@@ -4267,6 +4501,11 @@
       case 'dist-print': printDist(); break;
       case 'slot-clear': { var sl = t.getAttribute('data-slot') || ''; if (sl) { window.__roomForce = null; saveRoom(sl, ''); toast('أُفرغت ' + sl); } break; }
       case 'accounts-open': openAccounts(); break;
+      case 'dept-new': openNewDept(); break;
+      case 'dept-create': createDepartment(); break;
+      case 'dept-extend': openDeptExtend(t.getAttribute('data-id') || ''); break;
+      case 'dept-extend-go': extendDepartment(t.getAttribute('data-id') || '', parseInt(t.getAttribute('data-months') || '0', 10) || 0); break;
+      case 'dept-toggle': toggleDepartment(t.getAttribute('data-id') || ''); break;
       case 'acc-create': createAccount(t.getAttribute('data-staff') || ''); break;
       case 'acc-reset': reissueAccount(t.getAttribute('data-staff') || ''); break;
       case 'new-staff': openNewStaff(); break;
@@ -4654,7 +4893,7 @@
     if (!el) return;
     var mi = monthInfo();
     var start = new Date(mi.y, mi.m - 1, 1).getTime();
-    db.collection('changelog').where('kind', '==', 'override').limit(200).get().then(function (qs) {
+    C('changelog').where('kind', '==', 'override').limit(200).get().then(function (qs) {
       var n = 0;
       qs.forEach(function (d) {
         var v = d.data() || {};
@@ -4721,6 +4960,7 @@
     else if (state.view === 'dept') renderDept();
     else if (state.view === 'staff') renderStaff();
     else if (state.view === 'admin') { renderAdmin(); loadOverrideCount(); }
+    else if (state.view === 'depts') { renderDepts(); }
     else if (state.view === 'swap') renderSwap();
     else if (state.view === 'dist') { renderDist(); }
     else if (state.view === 'wish') renderWish();
@@ -4755,7 +4995,7 @@
   function notifyUser(toUid, type, text, ref) {
     if (!toUid || toUid === state.uid) return;
     var me = nurseById(state.me);
-    db.collection(NOTIFS).add({
+    C(NOTIFS).add({
       toUid: toUid, type: type, text: String(text || '').slice(0, 160), ref: ref || '',
       fromUid: state.uid, fromName: (me && me.name) || '', read: false, createdAt: nowTs()
     }).catch(function (e) { if (window.console) console.error(e); });
@@ -4766,7 +5006,7 @@
   }
   function subscribeNotifs() {
     if (state.notifUnsub) { try { state.notifUnsub(); } catch (e) { } }
-    state.notifUnsub = db.collection(NOTIFS).where('toUid', '==', state.uid).limit(200)
+    state.notifUnsub = C(NOTIFS).where('toUid', '==', state.uid).limit(200)
       .onSnapshot(function (snap) {
         var out = [];
         snap.forEach(function (d) { var v = d.data(); v.id = d.id; out.push(v); });
@@ -5007,7 +5247,7 @@
   function markNotifRead(id) {
     var notif = (state.notifs || []).filter(function (n) { return n.id === id && !n.read; })[0];
     if (!notif) return;
-    db.collection(NOTIFS).doc(id).update({ read: true }).catch(function (e) {
+    C(NOTIFS).doc(id).update({ read: true }).catch(function (e) {
       if (window.console) console.error(e);
       toast('تعذّر تحديث التنبيه');
     });
@@ -5016,7 +5256,7 @@
     var unread = (state.notifs || []).filter(function (n) { return !n.read; });
     if (!unread.length) return;
     var batch = db.batch();
-    unread.forEach(function (n) { batch.update(db.collection(NOTIFS).doc(n.id), { read: true }); });
+    unread.forEach(function (n) { batch.update(C(NOTIFS).doc(n.id), { read: true }); });
     batch.commit().catch(function (e) {
       if (window.console) console.error(e);
       toast('تعذّر تحديث التنبيهات');
@@ -5286,7 +5526,7 @@
 
   function subscribeDms() {
     if (state.dmUnsub) { try { state.dmUnsub(); } catch (e) { } }
-    state.dmUnsub = db.collection('dms').where('members', 'array-contains', state.uid)
+    state.dmUnsub = C('dms').where('members', 'array-contains', state.uid)
       .onSnapshot(function (snap) {
         var out = [];
         snap.forEach(function (doc) { var v = doc.data(); v.id = doc.id; out.push(v); });
@@ -5296,7 +5536,7 @@
         state.dms = out;
         out.forEach(function (c) {
           if (state.dmReads[c.id] === undefined) {
-            db.collection('dms').doc(c.id).collection('reads').doc(state.uid).get().then(function (s) {
+            C('dms').doc(c.id).collection('reads').doc(state.uid).get().then(function (s) {
               state.dmReads[c.id] = (s.exists && s.data().at && s.data().at.toMillis) ? s.data().at.toMillis() : 0;
               refreshUnread(c);
             }).catch(function () { state.dmReads[c.id] = 0; refreshUnread(c); });
@@ -5318,7 +5558,7 @@
       if (state.view !== 'chat') renderHeader();
       return;
     }
-    db.collection('dms').doc(conv.id).collection('msgs')
+    C('dms').doc(conv.id).collection('msgs')
       .where('createdAt', '>', new Date(readAt)).limit(50).get()
       .then(function (q) {
         var c = 0;
@@ -5330,7 +5570,7 @@
   }
 
   function threadRef() {
-    return db.collection('dms').doc(dmConvId(state.uid, state.dmWith.uid));
+    return C('dms').doc(dmConvId(state.uid, state.dmWith.uid));
   }
 
   function openDm(nurseId) {
@@ -5372,7 +5612,7 @@
     var id = dmConvId(state.uid, state.dmWith.uid);
     var known = (state.dms || []).some(function (c) { return c.id === id; });
     if (!known) return;
-    db.collection('dms').doc(id).collection('reads').doc(state.uid)
+    C('dms').doc(id).collection('reads').doc(state.uid)
       .set({ at: nowTs() }, { merge: true }).then(function () {
         state.dmReads[id] = Date.now();
         state.dmUnread[id] = 0;
@@ -5506,7 +5746,7 @@
     var btn = $('#chatSend');
     if (btn) btn.disabled = true;
     var me = nurseById(state.me);
-    db.collection(CHAT).add({
+    C(CHAT).add({
       text: text,
       uid: state.uid,
       nurseId: state.me,
@@ -5537,7 +5777,7 @@
   }
 
   function deleteChat(id) {
-    db.collection(CHAT).doc(id).delete().then(function () {
+    C(CHAT).doc(id).delete().then(function () {
       closeSheet();
       toast('تم حذف الرسالة');
     }).catch(function (e) {
@@ -5556,7 +5796,7 @@
 
   function subscribeChat() {
     if (state.chatUnsub) { try { state.chatUnsub(); } catch (e) { } }
-    state.chatUnsub = db.collection(CHAT).orderBy('createdAt', 'desc').limit(state.chatLimit)
+    state.chatUnsub = C(CHAT).orderBy('createdAt', 'desc').limit(state.chatLimit)
       .onSnapshot(function (snap) {
         var out = [];
         snap.forEach(function (doc) { var v = doc.data(); v.id = doc.id; out.push(v); });
@@ -5600,8 +5840,8 @@
   function subscribePenalties() {
     if (state.penUnsub) { try { state.penUnsub(); } catch (e) { } }
     var q = penIsReviewer()
-      ? db.collection('penalties').orderBy('createdAt', 'desc').limit(500)
-      : db.collection('penalties').where('nurseId', '==', state.me).limit(200);
+      ? C('penalties').orderBy('createdAt', 'desc').limit(500)
+      : C('penalties').where('nurseId', '==', state.me).limit(200);
     state.penUnsub = q.onSnapshot(function (snap) {
       var out = [];
       snap.forEach(function (d) { var v = d.data(); v.id = d.id; out.push(v); });
@@ -5775,7 +6015,7 @@
       at: new Date().toISOString(), by: state.uid, byName: me.name || '', action: d.id ? 'تعديل' : 'تسجيل'
     });
     if (d.id) {
-      db.collection('penalties').doc(d.id).update({
+      C('penalties').doc(d.id).update({
         type: d.type,
         dateKey: dateKey,
         reason: reason,
@@ -5788,7 +6028,7 @@
       }).then(function () { closeSheet(); toast('تم حفظ التعديل'); }).catch(failed);
     } else {
       var n = nurseById(nurseId);
-      db.collection('penalties').add({
+      C('penalties').add({
         nurseId: nurseId,
         nurseName: n.name || '',
         type: d.type,
@@ -5822,7 +6062,7 @@
 
   function cancelPen(id) {
     var me = nurseById(state.me);
-    db.collection('penalties').doc(id).update({
+    C('penalties').doc(id).update({
       status: 'cancelled',
       cancelledAt: nowTs(),
       cancelledBy: state.uid,
@@ -6220,7 +6460,7 @@
 
   /* ---------- تحميل البيانات ---------- */
   function subscribeAll() {
-    db.collection(STAFF).onSnapshot(function (snap) {
+    C(STAFF).onSnapshot(function (snap) {
       var head = null, list = [], sups = [], assist = [], asups = [];
       snap.forEach(function (doc) {
         var v = doc.data();
@@ -6247,7 +6487,7 @@
        بلا حدّ كان كل جهاز يقرأ كل يوم مكتوب في القاعدة عند كل فتح،
        وهذا يستهلك حصة Firestore المجانية مع أول مئة عضو. */
     var win = dayWindow();
-    db.collection(DAYS)
+    C(DAYS)
       .where(firebase.firestore.FieldPath.documentId(), '>=', win.from)
       .where(firebase.firestore.FieldPath.documentId(), '<=', win.to)
       .orderBy(firebase.firestore.FieldPath.documentId())
@@ -6288,7 +6528,7 @@
         render();
       }, function (e) { if (window.console) console.error(e); });
 
-    db.collection('dayLocks').onSnapshot(function (snap) {
+    C('dayLocks').onSnapshot(function (snap) {
       var L = {};
       snap.forEach(function (doc) { L[doc.id] = doc.data(); });
       state.locks = L;
@@ -6297,8 +6537,8 @@
     }, function (e) { if (window.console) console.error(e); });
 
     var wq = (state.role === 'head' || state.role === 'supervisor')
-      ? db.collection('wishes').orderBy('createdAt', 'desc').limit(400)
-      : db.collection('wishes').where('uid', '==', state.uid).limit(200);
+      ? C('wishes').orderBy('createdAt', 'desc').limit(400)
+      : C('wishes').where('uid', '==', state.uid).limit(200);
     wq.onSnapshot(function (snap) {
       var out = [];
       snap.forEach(function (doc) { var v = doc.data(); v.id = doc.id; out.push(v); });
@@ -6322,7 +6562,7 @@
     }
 
     if (state.role === 'head' || state.role === 'supervisor') {
-      db.collection(SWAPS).orderBy('createdAt', 'desc').limit(300).onSnapshot(function (snap) {
+      C(SWAPS).orderBy('createdAt', 'desc').limit(300).onSnapshot(function (snap) {
         var out = [];
         snap.forEach(function (doc) { var v = doc.data(); v.id = doc.id; out.push(v); });
         handleSwaps(out);
@@ -6339,11 +6579,11 @@
         });
         handleSwaps(list);
       };
-      db.collection(SWAPS).where('requesterUid', '==', state.uid).onSnapshot(function (snap) {
+      C(SWAPS).where('requesterUid', '==', state.uid).onSnapshot(function (snap) {
         accA = []; snap.forEach(function (doc) { var v = doc.data(); v.id = doc.id; accA.push(v); });
         mergeSwaps();
       }, function (e) { if (window.console) console.error(e); });
-      db.collection(SWAPS).where('targetUid', '==', state.uid).onSnapshot(function (snap) {
+      C(SWAPS).where('targetUid', '==', state.uid).onSnapshot(function (snap) {
         accB = []; snap.forEach(function (doc) { var v = doc.data(); v.id = doc.id; accB.push(v); });
         mergeSwaps();
       }, function (e) { if (window.console) console.error(e); });
@@ -6362,6 +6602,9 @@
 
   function finishAuth(prof) {
     state.me = prof.nurseId;
+    state.deptId = prof.deptId || 'dept1';
+    state.isSuper = prof.isSuper === true;
+    state.dept = null;
     state.myName = prof.name || '';
     state.role = prof.role === 'head' ? 'head'
       : (prof.role === 'supervisor' ? 'supervisor'
@@ -6370,6 +6613,8 @@
     state.view = 'home';
     showApp();
     loadDeptSettings();
+    subscribeDeptDoc();
+    subscribeDepartmentsList();
     if (!subscribed) { subscribed = true; subscribeAll(); }
     subscribeChat();
     subscribeDms();
@@ -6432,7 +6677,7 @@
   }
 
   function loadDeptName() {
-    db.collection('settings').doc('dept').onSnapshot(function (snap) {
+    C('settings').doc('dept').onSnapshot(function (snap) {
       if (snap.exists && snap.data().name) { D.setDept(snap.data().name); }
       applyDept();
     }, function () { });
