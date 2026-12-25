@@ -1,12 +1,12 @@
-/* ثوابت الورديات وأدوات التاريخ.
+/* ثوابت الشفتات وأدوات التاريخ.
    بيانات القسم (أعضاء الطاقم والتوزيع والطلبات) تُقرأ من قاعدة البيانات، وليس من هذا الملف. */
 (function () {
   'use strict';
 
   var SHIFTS = {
     day:       { key: 'day',       label: 'Long',  short: '‎L', start: '09:00', end: '21:00', hours: 12, overnight: false },
-    morning:   { key: 'morning',   label: 'Morning', short: '‎M', start: '07:00', end: '13:00', hours: 6,  overnight: false },
-    afternoon: { key: 'afternoon', label: 'After', short: '‎A', start: '13:00', end: '19:00', hours: 6,  overnight: false },
+    morning:   { key: 'morning',   label: 'Morning', short: '‎M', start: '09:00', end: '15:00', hours: 6,  overnight: false },
+    afternoon: { key: 'afternoon', label: 'After', short: '‎A', start: '15:00', end: '21:00', hours: 6,  overnight: false },
     night:     { key: 'night',     label: 'Night',   short: '‎N', start: '21:00', end: '09:00', hours: 12, overnight: true }
   };
   var ORDER = ['day', 'morning', 'afternoon', 'night'];
@@ -46,7 +46,7 @@
   /* التوزيع الحالي بيانات تجريبية. يُطفأ هذا العلم عند اعتماد الأسماء والتوزيع الحقيقي. */
   var DEMO = false;
 
-  /* الحد الأدنى للتغطية في كل وردية (قابل للتعديل من الإدارة لاحقاً) */
+  /* الحد الأدنى للتغطية في كل شفت (قابل للتعديل من الإدارة لاحقاً) */
   var REQUIREMENT = { day: 15, night: 15, morning: 0, afternoon: 0 };
 
   /* ---------- أدوات ---------- */
@@ -65,7 +65,7 @@
   function daysInMonth(y, m) { return new Date(y, m, 0).getDate(); }
   function emptyDay() { return { day: [], morning: [], afternoon: [], night: [] }; }
 
-  /* لا يوجد أي قيد على الإسناد: أي عضو في أي وردية في أي يوم، والتكرار مسموح.
+  /* لا يوجد أي قيد على الإسناد: أي عضو في أي شفت في أي يوم، والتكرار مسموح.
      التكرار يُعلَّم على الشاشة (×2) لكنه لا يُمنع. */
   function canTake(assignments, nurseId, dateKey, type, vacating) {
     return true;
@@ -114,10 +114,10 @@
   ];
 
 
-  /* ---------- حدود الورديات والإعدادات: تُقرأ من قاعدة البيانات ---------- */
+  /* ---------- حدود الشفتات والإعدادات: تُقرأ من قاعدة البيانات ---------- */
   var MAXPER = { day: 15, night: 15 };
 
-  /* ساعات الراحة المطلوبة بين ورديتين. صفر = بدون تحقق إطلاقاً
+  /* ساعات الراحة المطلوبة بين شفتين. صفر = بدون تحقق إطلاقاً
      (Long بعد Night، ونهاري مع Night في نفس اليوم، مسموحان). */
   var _rest = 0, _maxNights = 0, _maxWeek = 0;
   function setRest(n) { if (n !== undefined && n !== null && n !== '') _rest = +n || 0; }
