@@ -89,11 +89,11 @@
     var S = D.SUPERVISORS || [];
     for (var j = 0; j < S.length; j++) if (S[j].id === id) return S[j];
     /* مشرف المساعدين ومساعدوه: الاسم من ملف الحساب نفسه */
-    if (state && state.me === id && state.myName) return { id: id, name: state.myName, job: '' };
     var A = D.ASSISTANTS || [];
     for (var a = 0; a < A.length; a++) if (A[a].id === id) return A[a];
     var U = D.ASUPS || [];
     for (var u = 0; u < U.length; u++) if (U[u].id === id) return U[u];
+    if (state && state.me === id && state.myName) return { id: id, name: state.myName, job: '' };
     return { id: id, name: 'غير معروف', job: '' };
   }
   function initials(name) {
@@ -205,7 +205,7 @@
     return '<div class="legend3">' +
       ORDER.map(function (t) {
         return '<span class="lg"><span class="lg-r"><i class="dot t-' + t + '"></i>' + SH[t].label + '</span>' +
-          '<span class="lg-h num">' + clock12(SH[t].start) + '–' + clock12(SH[t].end) + '</span></span>';
+          '<span class="lg-h num rng">' + clock12(SH[t].start) + '–' + clock12(SH[t].end) + '</span></span>';
       }).join('') + '</div>';
   }
   function demoNote() { return ''; }
@@ -528,26 +528,25 @@
   function assistShiftGroup(t, tk, mi, mdays) {
     var req = (D.ASSIST_CAP || {})[t] || 0;
     var label = SH[t].label;
-    var bars = '', met = 0, shortN = 0, worst = null;
+    var bars = '', met = 0, shortN = 0, overN = 0, worst = null;
     for (var d = 1; d <= mdays; d++) {
       var k = H.key(mi.y, mi.m, d);
       var rec = (state.assistDays || {})[k] || {};
-      var sh = rec.ashift || rec;
+      var _as = rec.assist || {}, sh = { day: (_as.day || []), night: (_as.night || []) };
       var n = (sh[t] || []).length;
       var ok = req > 0 && n >= req;
-      if (ok) met++; else shortN++;
+      if (req > 0 && n === req) met++; else if (req > 0 && n > req) overN++; else shortN++;
       if (!worst || n < worst.n) worst = { d: d, n: n };
       var miss = Math.max(0, req - n);
-      bars += '<button type="button" class="mcol' + (ok ? ' met' : ' short') + (k === tk ? ' t-today' : '') +
+      bars += '<button type="button" class="mcol' + (req > 0 && n > req ? ' over' : (req > 0 && n === req ? ' met' : ' short')) + (k === tk ? ' t-today' : '') +
         '" data-action="open-day" data-key="' + k + '" aria-label="' + fmtLong(k) + ' — ' + label + ' — ' + n + ' من ' + req +
         (miss ? ' — فاضل ' + miss : '') + '">' +
         '<span class="mcol-plot"><span class="mcol-v">' +
           '<span class="mcol-n num">' + n + '</span>' +
-          '<span class="mbar-fill" style="height:' + Math.max(3, Math.round((req ? Math.min(1, n / req) : 0) * 42)) + 'px"></span>' +
+          '<span class="mbar-fill" style="height:' + (n > 0 ? Math.max(2, Math.round((req ? Math.min(1, n / req) : 0) * 44)) : 0) + 'px"></span>' +
         '</span></span>' +
         '<span class="mcol-d num">' + d + '</span>' +
-        (miss ? '<span class="mcol-m"><i>فاضل</i><b class="num">' + miss + '</b></span>'
-              : '<span class="mcol-m met"><b>مكتمل</b></span>') + '</button>';
+        '</button>';
     }
     return '<div class="mgrp">' +
       '<div class="mhead"><span class="pill t-' + t + '" style="width:24px;flex:0 0 24px;font-size:11px">' + SH[t].short + '</span>' +
@@ -555,8 +554,7 @@
       '<span class="mhead-n">المطلوب <b class="num">' + req + '</b></span></div>' +
       '<div class="mwrap"><div class="mscroll"><div class="mtrack" style="width:' + (mdays * 46 + (mdays - 1) * 2) + 'px">' +
         '<div class="mchart">' + bars + '</div></div></div></div>' +
-      '<div class="msum"><b class="num">' + met + '</b> يوم مكتمل · <b class="num">' + shortN + '</b> يوم ناقص' +
-      ' · المطلوب <b class="num">' + req + '</b> في شفت ' + label + '</div></div>';
+      '<div class="msum"><b class="num">' + met + '</b> مكتمل · <b class="num">' + shortN + '</b> ناقص</div></div>';
   }
   function assistMonthChart() {
     var tk = todayKey(), mi = monthInfo(), mdays = monthDays();
@@ -581,7 +579,7 @@
           var map = {};
           snap.forEach(function (doc) {
             var v = doc.data() || {};
-            map[doc.id] = { assist: v.assist || {}, ashift: v.ashift || {} };
+            map[doc.id] = { assist: v.assist || {} };
           });
           state.assistDays = map;
           if (state.view === 'home' || state.view === 'dist') render();
@@ -608,7 +606,7 @@
           return '<div class="pick-row" style="cursor:default">' +
             '<span class="pill t-' + t + '" style="width:26px;flex:0 0 26px">' + SH[t].short + '</span>' +
             '<span class="pick-main"><span class="pick-t">' + SH[t].label + '</span>' +
-            '<span class="pick-s"><span class="num">' + timeLabel(t) + '</span>' +
+            '<span class="pick-s"><span class="num rng">' + timeLabel(t) + '</span>' +
             (SH[t].overnight ? ' · حتى صباح اليوم التالي' : '') + '</span></span>' +
             (pend
               ? '<span class="cancel-mark">بانتظار موافقة الإلغاء</span>'
@@ -958,7 +956,7 @@
           return '<button type="button" class="pick-row" data-action="open-day" data-key="' + u.k + '">' +
             '<span class="pill t-' + u.t + '" style="width:26px;flex:0 0 26px">' + (u.duty ? 'م' : SH[u.t].short) + '</span>' +
             '<span class="pick-main"><span class="pick-t">' + fmtLong(u.k) + '</span>' +
-            '<span class="pick-s">' + (u.duty ? 'إشراف الشفت · ' : '') + SH[u.t].label + ' · <span class="num">' + timeLabel(u.t) + '</span>' +
+            '<span class="pick-s">' + (u.duty ? 'إشراف الشفت · ' : '') + SH[u.t].label + ' · <span class="num rng">' + timeLabel(u.t) + '</span>' +
             (SH[u.t].overnight ? ' (حتى صباح اليوم التالي)' : '') + '</span></span>' +
             '<span class="pick-chev">›</span></button>';
         }).join('') + '</div>';
@@ -1043,7 +1041,7 @@
           '<span class="nn-badge t-' + nx.t + '">' + SH[nx.t].short + '</span>' +
           '<div class="nn-info">' +
             '<div class="nn-type">' + SH[nx.t].label + '</div>' +
-            '<div class="nn-time num">' + timeLabel(nx.t) +
+            '<div class="nn-time num rng">' + timeLabel(nx.t) +
               (SH[nx.t].overnight ? ' <span class="nn-plus">+1</span>' : '') + '</div>' +
           '</div>' +
           '<div class="nn-when"><b>' + when + '</b><span>' + fmtShort(nx.k) + '</span></div>' +
@@ -1106,34 +1104,31 @@
   function monthShiftGroup(shift, tk, mi, mdays) {
     var req = (D.REQUIREMENT || {})[shift] || 0;
     var label = shift === 'night' ? 'Night' : 'Long';
-    var bars = '', met = 0, short = 0, worst = null;
+    var bars = '', met = 0, short = 0, over = 0, worst = null;
     for (var d = 1; d <= mdays; d++) {
       var k = H.key(mi.y, mi.m, d);
       var n = (dayOf(k)[shift] || []).length;
       var ok = req > 0 && n >= req;
-      if (ok) met++; else short++;
+      if (req > 0 && n === req) met++; else if (req > 0 && n > req) over++; else short++;
       if (!worst || n < worst.n) worst = { d: d, n: n };
       var miss = Math.max(0, req - n);
-      bars += '<button type="button" class="mcol' + (ok ? ' met' : ' short') + (k === tk ? ' t-today' : '') +
+      bars += '<button type="button" class="mcol' + (req > 0 && n > req ? ' over' : (req > 0 && n === req ? ' met' : ' short')) + (k === tk ? ' t-today' : '') +
         '" data-action="open-day" data-key="' + k + '" aria-label="' + fmtLong(k) + ' — ' + label + ' — ' + n + ' من ' + req +
         (miss ? ' — فاضل ' + miss : '') + '">' +
         '<span class="mcol-plot"><span class="mcol-v">' +
           '<span class="mcol-n num">' + n + '</span>' +
           '<span class="mbar-fill" style="height:' +
-            Math.max(3, Math.round((req ? Math.min(1, n / req) : 0) * 42)) + 'px"></span>' +
+            (n > 0 ? Math.max(2, Math.round((req ? Math.min(1, n / req) : 0) * 44)) : 0) + 'px"></span>' +
         '</span></span>' +
         '<span class="mcol-d num">' + d + '</span>' +
-        (miss ? '<span class="mcol-m"><i>فاضل</i><b class="num">' + miss + '</b></span>'
-              : '<span class="mcol-m met"><b>مكتمل</b></span>') + '</button>';
+        '</button>';
     }
     return '<div class="mgrp">' +
       '<div class="mhead"><span class="mhead-t">الشفت ' + label + '</span>' +
       '<span class="mhead-n">المطلوب <b class="num">' + req + '</b></span></div>' +
       '<div class="mwrap"><div class="mscroll"><div class="mtrack" style="width:' + (mdays * 46 + (mdays - 1) * 2) + 'px">' +
         '<div class="mchart">' + bars + '</div></div></div></div>' +
-      '<div class="msum"><b class="num">' + met + '</b> يوم مكتمل · <b class="num">' + short + '</b> يوم ناقص' +
-      (worst ? ' · أقل يوم <b class="num">' + worst.d + '</b>: <b class="num">' + worst.n + ' من ' + req + '</b>' : '') +
-      ' · المطلوب <b class="num">' + req + '</b> في الشفت ' + label + '</div></div>';
+      '<div class="msum"><b class="num">' + met + '</b> مكتمل · <b class="num">' + short + '</b> ناقص' + (over ? ' · <b class="num">' + over + '</b> زيادة' : '') + '</div></div>';
   }
 
   function monthChartHTML(tk) {
@@ -1189,7 +1184,7 @@
       weekTotal += cn;
     }
     chart = chartDays.map(function (d) {
-      var p = Math.round(6 + (max ? d.n / max : 0) * 84);
+      var p = (d.n > 0 ? Math.max(3, Math.round((max ? d.n / max : 0) * 90)) : 0);
       return '<button type="button" class="dbar' + (d.k === tk ? ' t-today' : '') + '" data-action="open-day" data-key="' + d.k +
         '" aria-label="' + fmtLong(d.k) + ' — ' + d.n + ' إسناد">' +
         '<span class="dbar-num num">' + d.n + '</span>' +
@@ -1233,7 +1228,7 @@
         return '<button type="button" class="pick-row" data-action="open-day" data-key="' + m.k + '">' +
           '<span class="pill t-' + m.t + '" style="width:26px;flex:0 0 26px">' + SH[m.t].short + '</span>' +
           '<span class="pick-main"><span class="pick-t">' + fmtLong(m.k) + '</span>' +
-          '<span class="pick-s">' + SH[m.t].label + ' · <span class="num">' + timeLabel(m.t) + '</span></span></span>' +
+          '<span class="pick-s">' + SH[m.t].label + ' · <span class="num rng">' + timeLabel(m.t) + '</span></span></span>' +
           '<span class="pick-chev">›</span></button>';
       }).join('') + '</div>' : '';
 
@@ -1243,6 +1238,8 @@
         '<div class="dash-name">' + esc(me ? me.name : '—') + '</div></div>' +
         '<div class="dash-date"><b>' + dowName(tk) + '</b>' + fmtShort(tk) + '</div>' +
       '</div>' +
+
+      presenceCard() +
 
       '<div class="cal-cta-wrap">' + calHTML + '</div>' +
 
@@ -1420,7 +1417,7 @@
           '<div class="sb-head">' +
             '<span class="sb-badge ' + t + '">' + SH[t].short + '</span>' +
             '<span><span class="sb-name">' + SH[t].label + '</span>' +
-            '<span class="sb-time num" style="display:block">' + timeLabel(t) + (SH[t].overnight ? ' (+1)' : '') + '</span></span>' +
+            '<span class="sb-time num rng" style="display:block">' + timeLabel(t) + (SH[t].overnight ? ' (+1)' : '') + '</span></span>' +
             '<span class="sb-count ' + okCls + ' num">' + list.length + ' / ' + (need || '—') + '</span>' +
           '</div>' +
           '<div class="duty-wrap">' + dutyRowHTML(sel, t, false) + '</div>' +
@@ -1581,6 +1578,8 @@
      الحضور بمفتاح uid: presence/{uid} = {staffId, online, last}.
      كتابتان في الجلسة: واحدة عند الاتصال وواحدة عند الانقطاع (onDisconnect). */
   var PRES = { by: {}, ready: false, on: false };
+  /* متصل = آخر نبضة أقل من خمس دقائق. النبضة كل أربع دقائق أثناء فتح التطبيق. */
+  var PRES_WIN = 5 * 60 * 1000, PRES_BEAT = 4 * 60 * 1000;
 
   function presenceRef() { return rtdb.ref('presence/' + state.uid); }
 
@@ -1596,12 +1595,20 @@
         ref.set({ staffId: state.me, online: true, last: firebase.database.ServerValue.TIMESTAMP });
       }).catch(function () { });
     });
+    var beat = function () {
+      if (document.hidden) return;
+      presenceRef().set({ staffId: state.me, online: true, last: firebase.database.ServerValue.TIMESTAMP }).catch(function () { });
+    };
+    setInterval(beat, PRES_BEAT);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) beat(); });
+    window.addEventListener('focus', beat);
     rtdb.ref('presence').on('value', function (s) {
       var v = s.val() || {}, out = {};
       Object.keys(v).forEach(function (k) {
         var p = v[k] || {};
         if (!p.staffId) return;
-        out[p.staffId] = { online: !!p.online, last: p.last || 0 };
+        var last = p.last || 0;
+        out[p.staffId] = { online: !!p.online && (Date.now() - last) < PRES_WIN, last: last };
       });
       PRES.by = out;
       var el = document.getElementById('view-staff');
@@ -1609,42 +1616,99 @@
     }, function () { });
   }
 
-  function lastSeenText(ms) {
-    if (!ms) return '—';
-    var d = new Date(ms), n = new Date();
-    var t = clock12Date(d);
-    if (d.toDateString() === n.toDateString()) return 'اليوم ' + t;
-    var y = new Date(n.getTime() - 86400000);
-    if (d.toDateString() === y.toDateString()) return 'أمس ' + t;
-    return d.getDate() + '/' + (d.getMonth() + 1) + ' · ' + t;
+  function relTime(ms) {
+    if (!ms) return 'ما دخلش';
+    var diff = Date.now() - ms;
+    if (diff < 60000) return 'الآن';
+    var m = Math.floor(diff / 60000);
+    if (m < 60) {
+      if (m === 1) return 'من دقيقة';
+      if (m === 2) return 'من دقيقتين';
+      if (m <= 10) return 'من ' + m + ' دقايق';
+      return 'من ' + m + ' دقيقة';
+    }
+    var h = Math.floor(m / 60);
+    if (h < 24) {
+      if (h === 1) return 'من ساعة';
+      if (h === 2) return 'من ساعتين';
+      return 'من ' + h + ' ساعات';
+    }
+    var d = new Date(ms), n = new Date(), y = new Date(n.getTime() - 86400000);
+    if (d.toDateString() === y.toDateString()) return 'امبارح ' + clock12Date(d);
+    var dd = Math.floor(h / 24);
+    if (dd < 7) return 'من ' + dd + ' أيام';
+    return d.getDate() + '/' + (d.getMonth() + 1) + ' · ' + clock12Date(d);
   }
 
-  function presenceCard() {
-    if (state.role !== 'head' && state.role !== 'supervisor') return '';
+  /* شفت العضو اليوم، لعرضه بجانب اسمه في قائمة المتصلين */
+  function shiftToday(id) {
+    var tk = todayKey(), day = dayOf(tk), F = ['day', 'morning', 'afternoon', 'night'];
+    for (var i = 0; i < F.length; i++) {
+      var arr = day[F[i]] || [];
+      if (arr.indexOf(id) >= 0) {
+        var sh = SH[ORDER[i]] || {};
+        return sh.short || sh.label || '';
+      }
+    }
+    return '';
+  }
+
+  function presenceRows() {
     var people = (D.SUPERVISORS || []).concat(D.STAFF || []).concat(D.ASSISTANTS || []).concat(D.ASUPS || []);
     if (D.HEAD) people = people.concat([D.HEAD]);
     var rows = people.map(function (n) {
       var p = PRES.by[n.id] || null;
       return { n: n, on: !!(p && p.online), last: (p && p.last) || 0 };
     });
-    var seen = rows.filter(function (r) { return r.on; }).length;
     rows.sort(function (x, y) {
       if (x.on !== y.on) return x.on ? -1 : 1;
       if (y.last !== x.last) return y.last - x.last;
       return String(x.n.name || '').localeCompare(String(y.n.name || ''), 'ar');
     });
-    var body = rows.map(function (r) {
-      var dot = '<span style="width:9px;height:9px;border-radius:50%;display:inline-block;flex:0 0 auto;margin-inline-end:8px;background:' +
-        (r.on ? '#22c55e' : 'rgba(148,163,184,.55)') + '"></span>';
-      var right = r.on
-        ? '<span class="num" style="color:#16a34a">متصل الآن</span>'
-        : '<span class="num muted">' + esc(lastSeenText(r.last)) + '</span>';
-      return '<div class="pick-row" style="cursor:default">' + dot +
-        '<span class="pick-main"><span class="pick-t">' + esc(r.n.name || '') + '</span></span>' + right + '</div>';
+    return rows;
+  }
+
+  function presInitial(name) {
+    var t = String(name || '?').trim();
+    return t.charAt(0);
+  }
+
+  function presenceCard() {
+    if (state.role !== 'head' && state.role !== 'supervisor') return '';
+    var rows = presenceRows();
+    var on = rows.filter(function (r) { return r.on; });
+    var av = on.slice(0, 4).map(function (r) {
+      return '<span class="pav">' + esc(presInitial(r.n.name)) + '</span>';
     }).join('');
-    return '<div class="card"><div class="sec-head"><span class="sec-title">من المتصل الآن</span>' +
-      '<span class="sec-note"><span class="num">' + seen + '</span> متصل من <span class="num">' + rows.length + '</span></span></div>' +
-      (body || '<div class="empty-state"><b>لا أحد</b></div>') + '</div>';
+    if (on.length > 4) av += '<span class="pav more num">+' + (on.length - 4) + '</span>';
+    return '<button type="button" class="card pres-card" data-action="presence">' +
+      '<span class="pres-ico"><span class="pres-dot"></span></span>' +
+      '<span class="pres-main"><span class="pres-t">متصل الآن</span>' +
+      '<span class="pres-s"><span class="num">' + on.length + '</span> من <span class="num">' + rows.length + '</span> في القسم</span></span>' +
+      '<span class="pres-av">' + (av || '<span class="pav empty">—</span>') + '</span>' +
+      '<span class="pick-chev">›</span></button>';
+  }
+
+  function openPresenceSheet() {
+    var rows = presenceRows();
+    var on = rows.filter(function (r) { return r.on; });
+    var off = rows.filter(function (r) { return !r.on; });
+    var row = function (r) {
+      var sh = r.on ? shiftToday(r.n.id) : '';
+      var right = r.on
+        ? '<span class="pres-live">متصل الآن</span>'
+        : '<span class="num pres-when">' + esc(relTime(r.last)) + '</span>';
+      return '<div class="pick-row pres-row">' +
+        '<span class="pav1 ' + (r.on ? 'on' : '') + '">' + esc(presInitial(r.n.name)) + '</span>' +
+        '<span class="pick-main"><span class="pick-t">' + esc(r.n.name || '') + '</span>' +
+        (sh ? '<span class="pick-s">شفت ' + esc(sh) + '</span>' : '') + '</span>' + right + '</div>';
+    };
+    openSheet(sheetHead('مين معانا دلوقتي',
+      '<span class="num">' + on.length + '</span> متصل من <span class="num">' + rows.length + '</span>') +
+      (on.length
+        ? '<div class="sheet-sec">متصل الآن</div>' + on.map(row).join('')
+        : '<div class="empty-state"><b>مفيش حد متصل دلوقتي</b></div>') +
+      (off.length ? '<div class="sheet-sec">آخر ظهور</div>' + off.map(row).join('') : ''));
   }
 
   function staffPool() {
@@ -2012,7 +2076,7 @@
     state.ashiftKey = k;
     return db.collection('dists').doc(k).get().then(function (doc) {
       var v = (doc.exists && doc.data()) || {};
-      var a = v.ashift || {};
+      var a = v.assist || {};
       state.ashift = { day: (a.day || []).slice(), night: (a.night || []).slice() };
       var box = document.getElementById('assistBlocks');
       if (box && state.adminDay === k) box.innerHTML = assistBlocksHTML(k);
@@ -2022,7 +2086,7 @@
     var cur = ashiftOf();
     var i = cur[t].indexOf(id);
     if (i >= 0) cur[t].splice(i, 1); else cur[t].push(id);
-    return db.collection('dists').doc(k).set({ ashift: cur }, { merge: true }).then(function () {
+    return db.collection('dists').doc(k).set({ assist: cur }, { merge: true }).then(function () {
       state.ashift = cur;
       var box = document.getElementById('assistBlocks');
       if (box) box.innerHTML = assistBlocksHTML(k);
@@ -2067,7 +2131,7 @@
         '<button type="button" class="sb-head" data-action="admin-assist-block" data-type="' + t + '">' +
           '<span class="sb-badge ' + t + '">' + SH[t].short + '</span>' +
           '<span class="sb-tx"><span class="sb-name">' + SH[t].label + '</span>' +
-            '<span class="sb-time num">' + timeLabel(t).replace(' – ', '–') + (SH[t].overnight ? '<sup class="sb-plus">+1</sup>' : '') + '</span></span>' +
+            '<span class="sb-time num rng">' + timeLabel(t).replace(' – ', '–') + (SH[t].overnight ? '<sup class="sb-plus">+1</sup>' : '') + '</span></span>' +
           (openA ? '' : '<span class="sb-names-inline">' + (assigned.length ? esc(namesA + moreA) : 'لا أحد بعد') + '</span>') +
           '<span class="sb-count ' + okCls + ' num">' + list.length + ' / ' + need + '</span>' +
           '<span class="sb-chev">' + (openA ? '▾' : '▸') + '</span>' +
@@ -2120,7 +2184,7 @@
         '<button type="button" class="sb-head" data-action="admin-block" data-type="' + t + '">' +
           '<span class="sb-badge ' + t + '">' + SH[t].short + '</span>' +
           '<span class="sb-tx"><span class="sb-name">' + SH[t].label + '</span>' +
-            '<span class="sb-time num">' + timeLabel(t).replace(' – ', '–') + (SH[t].overnight ? '<sup class="sb-plus">+1</sup>' : '') + '</span></span>' +
+            '<span class="sb-time num rng">' + timeLabel(t).replace(' – ', '–') + (SH[t].overnight ? '<sup class="sb-plus">+1</sup>' : '') + '</span></span>' +
           (open ? '' : '<span class="sb-names-inline">' + (assigned.length ? esc(shortNames + more) : 'لا أحد بعد') + '</span>') +
           '<span class="sb-count ' + okCls + ' num">' + list.length + ' / ' + need + '</span>' +
           '<span class="sb-chev">' + (open ? '▾' : '▸') + '</span>' +
@@ -2278,7 +2342,7 @@
   function slotLabel(s) {
     return '<span class="slot"><span class="pill ' + s.type + '">' + SH[s.type].short + '</span>' +
       '<span><span class="sl-date">' + fmtShort(s.dateKey) + '</span>' +
-      '<span class="sl-time" style="display:block">' + SH[s.type].label + ' · <span class="num">' + timeLabel(s.type) + '</span></span></span></span>';
+      '<span class="sl-time" style="display:block">' + SH[s.type].label + ' · <span class="num rng">' + timeLabel(s.type) + '</span></span></span></span>';
   }
 
   /* صف الإلغاء في نفس قائمة الموافقات */
@@ -2330,8 +2394,8 @@
     var cards = list.map(function (s) {
       if (s.type === 'cancel') return cancelCard(s);
       var req = nurseById(s.requesterId), tgt = nurseById(s.targetId);
-      var label = s.status === 'accepted'
-        ? (s.applied ? 'تم التبديل' : 'بانتظار موافقة الإدارة')
+      var label = s.status === 'accepted' ? 'بانتظار اعتماد الإشراف'
+        : s.status === 'approved' ? (s.applied ? 'تم التبديل' : 'معتمد — بانتظار التطبيق')
         : ({ pending: 'بانتظار موافقة العضو', declined: 'مرفوض', cancelled: 'ملغى' }[s.status] || s.status);
       var actions = '';
       if (s.status === 'pending') {
@@ -2346,17 +2410,25 @@
             '</div>';
         }
       } else if (s.status === 'accepted' && !s.applied) {
-        if (state.role === 'head') {
+        if ((state.role === 'head' || state.role === 'supervisor') && s.requesterId !== me && s.targetId !== me) {
           actions = '<div class="req-actions">' +
-            '<button type="button" class="btn btn-primary btn-block" data-action="req-apply" data-id="' + s.id + '">موافقة وتطبيق التبديل على الجدول</button>' +
+            '<button type="button" class="btn btn-primary btn-block" data-action="req-approve" data-id="' + s.id + '">اعتماد التبديل على الجدول</button>' +
             '</div>';
-        } else if (s.requesterId === me) {
-          actions = '<div class="small muted" style="margin:0 0 8px">مستني موافقة إدارة القسم — الجدول ما اتغيّرش لسه. تقدر تلغي الطلب لحد ما تتوافق.</div>' +
-            '<div class="req-actions">' +
-            '<button type="button" class="btn btn-ghost btn-block" data-action="req-cancel" data-id="' + s.id + '">إلغاء الطلب</button>' +
+        } else if (s.requesterId === me || s.targetId === me) {
+          actions = '<div class="small muted" style="margin:0 0 8px">مستني اعتماد الإشراف — الجدول ما اتغيّرش لسه.</div>' +
+            (s.requesterId === me ? '<div class="req-actions">' +
+              '<button type="button" class="btn btn-ghost btn-block" data-action="req-cancel" data-id="' + s.id + '">إلغاء الطلب</button>' +
+              '</div>' : '');
+        } else {
+          actions = '<div class="small muted" style="margin-top:8px">بانتظار اعتماد الإشراف — الجدول ما اتغيّرش لسه.</div>';
+        }
+      } else if (s.status === 'approved' && !s.applied) {
+        if (state.role === 'head' || state.role === 'supervisor') {
+          actions = '<div class="req-actions">' +
+            '<button type="button" class="btn btn-primary btn-block" data-action="req-apply" data-id="' + s.id + '">تطبيق التبديل المعتمد على الجدول</button>' +
             '</div>';
         } else {
-          actions = '<div class="small muted" style="margin-top:8px">مستني موافقة إدارة القسم — الجدول ما اتغيّرش لسه.</div>';
+          actions = '<div class="small muted" style="margin-top:8px">التبديل معتمد — مستني التطبيق على الجدول.</div>';
         }
       }
       return '<div class="req">' +
@@ -2379,7 +2451,7 @@
       '<div class="card card-tight" style="margin-bottom:10px">' +
         '<div class="sec-head"><span class="sec-title">طلبات التبديل</span>' +
         '<span class="sec-note">' + (pendingFor(me).length + (state.role === 'head' ? pendingCancelsAll().length : 0)) + ' بانتظارك</span></div>' +
-        '<p class="small muted" style="margin:0 2px 10px">الطلب يذهب إلى عضو واحد من نفس نوع شفتك. لو وافق، يروح لإدارة القسم للموافقة النهائية، والجدول ما بيتغيّرش غير بعد موافقتها. ' +
+        '<p class="small muted" style="margin:0 2px 10px">الطلب يذهب إلى عضو واحد من نفس نوع شفتك. لو وافقت، يروح للاعتماد من مشرفة أو رئيسة القسم، والجدول ما بيتغيّرش غير بعد الاعتماد. ' +
           'التبديل يُرفض تلقائياً إذا كان سيضع أي من الطرفين في شفتين في اليوم نفسه أو بعد نوبة ليلية.</p>' +
         '<button type="button" class="btn btn-primary btn-block" data-action="start-swap">+ طلب تبديل جديد</button>' +
       '</div>' +
@@ -2409,7 +2481,7 @@
     if (isLocked(dateKey)) { toast('هذا اليوم منتهٍ — لا يمكن طلب إلغاء فيه'); return; }
     openSheet(sheetHead('طلب إلغاء شفت', fmtLong(dateKey) + ' · ' + SH[type].label) +
       '<div class="summary">' +
-        '<div class="row"><span>الشفت</span><b>' + SH[type].label + ' · <span class="num">' + timeLabel(type) + '</span></b></div>' +
+        '<div class="row"><span>الشفت</span><b>' + SH[type].label + ' · <span class="num rng">' + timeLabel(type) + '</span></b></div>' +
         '<div class="row"><span>اليوم</span><b>' + fmtLong(dateKey) + '</b></div>' +
       '</div>' +
       '<p class="small muted" style="margin:10px 2px">تبقى الشفت في التوزيع كما هي حتى موافقة إدارة التمريض. لا تُحذف قبل الموافقة.</p>' +
@@ -2541,12 +2613,12 @@
   function openSheet(html) {
     $('#sheet').innerHTML = '<div class="sheet-grip"></div>' + html;
     $('#sheetRoot').hidden = false;
-    document.body.classList.add('sheet-on');
+    document.body.classList.add('sheet-on');document.body.classList.toggle('acct-on',html.indexOf('acct-hero')>=0);
     $('#sheet').scrollTop = 0;
   }
   function closeSheet() {
     $('#sheetRoot').hidden = true;
-    document.body.classList.remove('sheet-on');
+    document.body.classList.remove('sheet-on');document.body.classList.remove('acct-on');
     $('#sheet').innerHTML = '';
     state.wiz = null;
   }
@@ -2761,7 +2833,7 @@
   function openDay(k) {
     var me = state.me, myType = myShiftOn(k, me), myDuty = dutyShiftOn(k, me);
     var dutyBanner = myDuty
-      ? '<div class="duty-mine">إشراف الشفت لهذا الحساب — شفت <b>' + SH[myDuty].label + '</b> · <span class="num">' + timeLabel(myDuty) + '</span></div>'
+      ? '<div class="duty-mine">إشراف الشفت لهذا الحساب — شفت <b>' + SH[myDuty].label + '</b> · <span class="num rng">' + timeLabel(myDuty) + '</span></div>'
       : '';
     var secs = ORDER.map(function (t) {
       var list = dayOf(k)[t];
@@ -2773,7 +2845,7 @@
       return '<div class="roster-sec">' +
         '<div class="roster-head">' +
           '<span class="sb-badge ' + t + '" style="width:24px;height:24px;flex:0 0 24px;font-size:11px">' + SH[t].short + '</span>' +
-          '<span class="small"><b>' + SH[t].label + '</b> · <span class="num">' + timeLabel(t) + '</span>' +
+          '<span class="small"><b>' + SH[t].label + '</b> · <span class="num rng">' + timeLabel(t) + '</span>' +
           (SH[t].overnight ? ' (اليوم التالي)' : '') + '</span>' +
           '<span class="sec-note" style="margin-inline-start:auto">' + list.length + ' / ' + D.REQUIREMENT[t] + '</span>' +
         '</div>' +
@@ -2810,6 +2882,8 @@
     var A = state.assignments, out = [];
     Object.keys(A).sort().forEach(function (k) {
       if (k < todayKey()) return;
+      /* التبديل في نفس اليوم مرفوض: الطرفان هيبقوا في شفتين في نفس اليوم */
+      if (k === mine.dateKey) return;
       ORDER.forEach(function (t) {
         if (A[k][t].indexOf(targetId) === -1) return;
         var theirs = { nurseId: targetId, dateKey: k, type: t };
@@ -2848,7 +2922,7 @@
           return '<button type="button" class="pick-row" data-action="wiz-mine" data-key="' + s.dateKey + '" data-type="' + s.type + '">' +
             '<span class="pill t-' + s.type + '" style="width:26px;flex:0 0 26px">' + SH[s.type].short + '</span>' +
             '<span class="pick-main"><span class="pick-t">' + fmtLong(s.dateKey) + '</span>' +
-            '<span class="pick-s">' + SH[s.type].label + ' · <span class="num">' + timeLabel(s.type) + '</span></span></span>' +
+            '<span class="pick-s">' + SH[s.type].label + ' · <span class="num rng">' + timeLabel(s.type) + '</span></span></span>' +
             '<span class="pick-chev">›</span></button>';
         }).join('') || '<div class="empty-state"><b>لا توجد شفتات قادمة</b></div>');
     }
@@ -2875,9 +2949,16 @@
             return '<button type="button" class="pick-row" data-action="wiz-theirs" data-key="' + s.dateKey + '" data-type="' + s.type + '">' +
               '<span class="pill t-' + s.type + '" style="width:26px;flex:0 0 26px">' + SH[s.type].short + '</span>' +
               '<span class="pick-main"><span class="pick-t">' + fmtLong(s.dateKey) + '</span>' +
-              '<span class="pick-s">' + SH[s.type].label + ' · <span class="num">' + timeLabel(s.type) + '</span></span></span>' +
+              '<span class="pick-s">' + SH[s.type].label + ' · <span class="num rng">' + timeLabel(s.type) + '</span></span></span>' +
               '<span class="pick-chev">›</span></button>';
-          }).join('') || '<div class="empty-state"><b>لا يوجد شفت مناسب</b>اختيار عضو آخر أو شفت مختلفة</div>');
+          }).join('') || ('<div class="empty-state"><b>لا يوجد شفت مناسب</b>' +
+            (function () {
+              var d = state.assignments[w.mine.dateKey] || {};
+              var same = ORDER.some(function (t) { return (d[t] || []).indexOf(w.target) !== -1; });
+              return same
+                ? 'التبديل في نفس اليوم مرفوض — هيبقى الطرفين في شفتين في نفس اليوم. اختار عضو تاني أو شفت في يوم مختلف.'
+                : 'اختيار عضو آخر أو شفت مختلفة';
+            })() + '</div>'));
         nav = '<div class="wiz-nav"><button type="button" class="btn btn-ghost" data-action="wiz-back-nurse">عضو آخر</button></div>';
       }
     }
@@ -3406,7 +3487,7 @@
         if (first && first.focus) { try { first.focus(); first.scrollIntoView({ block: 'center' }); } catch (e) { } }
       }
     }
-    if (err) { if (e2) { e2.textContent = err; e2.hidden = false; } return; }
+    if (err) { if (e2) { e2.textContent = err; e2.hidden = false; try { e2.scrollIntoView({ block: 'center' }); } catch (e) { } } return; }
     out.updatedAt = firebase.firestore.FieldValue.serverTimestamp();
     var btn = document.querySelector('[data-action="save-profile"]');
     if (btn) { btn.disabled = true; btn.textContent = 'جارٍ الحفظ…'; }
@@ -3496,7 +3577,7 @@
 
   /* ---------- الرغبات: طلبات التفضيل الشهرية ---------- */
   function isReviewer() { return state.role === 'head' || state.role === 'supervisor'; }
-  function monthKeyOf(mi) { return mi.y + '-' + H.pad(mi.m); }
+  function monthKeyOf(y, m) { return y + '-' + H.pad(m); }
   /* WISH_TYPES_LATIN: تسميات الشفتات بالإنجليزي مع حرف لاتيني للشارة */
   var WISH_TYPES = {
     day:   { label: 'Long', time: '09:00–21:00', short: '‎L' },
@@ -3526,11 +3607,11 @@
   }
   /* الجماعي يخصّ الشهر المعروض وحده: الزر يعرض عدد هذا الشهر فلا يقرّر غيره */
   function monthPendingWishes(nurseId) {
-    var mk = monthKeyOf(monthInfo());
+    var mk = monthKeyOf(monthInfo().y, monthInfo().m);
     return pendingWishes().filter(function (w) { return w.nurseId === nurseId && w.month === mk; });
   }
   function monthWishes() {
-    var mk = monthKeyOf(monthInfo());
+    var mk = monthKeyOf(monthInfo().y, monthInfo().m);
     var list = state.wishes.filter(function (w) { return w.month === mk; });
     if (!isReviewer()) list = list.filter(function (w) { return w.nurseId === state.me; });
     return list.slice().sort(function (a, b) {
@@ -3561,11 +3642,19 @@
       if (state.wishTab !== 'archive') state.wishTab = 'review';
       var isArchive = state.wishTab === 'archive';
       var ids = isArchive ? archiveIds : reviewIds;
-      var rows = ids.map(function (nid) { return wishGroupCard(nid, byNurse[nid], isArchive); }).join('');
+      var isAssist = function (nid) { var nn = nurseById(nid); return !!(nn && (nn.role === 'assistant' || nn.role === 'asup')); };
+      var nurseIds = ids.filter(function (nid) { return !isAssist(nid); });
+      var assistIds = ids.filter(isAssist);
+      var rows = nurseIds.map(function (nid) { return wishGroupCard(nid, byNurse[nid], isArchive); }).join('');
+      if (assistIds.length) {
+        rows += '<div class="sec-head" style="margin:16px 2px 4px"><span class="sec-title">رغبات المساعدين</span>' +
+          '<span class="sec-note"><span class="num">' + assistIds.length + '</span> شخصاً</span></div>' +
+          assistIds.map(function (nid) { return wishGroupCard(nid, byNurse[nid], isArchive); }).join('');
+      }
       $('#view-wish').innerHTML =
         '<div class="card card-tight" style="margin-bottom:10px">' +
           '<div class="sec-head"><span class="sec-title">رغبات ' + MONTH_NAMES[mi.m - 1] + ' ' + mi.y + '</span>' +
-          '<span class="sec-note"><span class="num">' + reviewIds.length + '</span> قيد المراجعة · <span class="num">' + archiveIds.length + '</span> بالأرشيف</span></div>' +
+          '<span class="sec-note"><span class="num">' + reviewIds.length + '</span> قيد المراجعة · <span class="num">' + archiveIds.length + '</span> شخصاً · <span class="num">' + reviewIds.concat(archiveIds).reduce(function (a, nid) { return a + byNurse[nid].length; }, 0) + '</span> رغبة</span></div>' +
           '<div class="seg" style="margin-top:9px">' +
             '<button type="button" class="seg-btn' + (isArchive ? '' : ' on') + '" data-action="wish-tab" data-type="review">قيد المراجعة' +
               (pending.length ? ' <span class="seg-badge num">' + pending.length + '</span>' : '') + '</button>' +
@@ -3932,6 +4021,8 @@
   /* القبول = الموافقة + الإضافة إلى الجدول في نفس الضغطة.
      الرغبة وحدها لا تلمس التوزيع أبداً؛ لا تُكتب أي شفت إلا هنا. */
   function wishApplyCore(w, st) {
+    var _n = nurseById(w.nurseId);
+    if (_n && (_n.role === 'assistant' || _n.role === 'asup')) return [];
     var types = w.type === 'both' ? ['day', 'night'] : [w.type];
     var added = [];
     types.forEach(function (t) {
@@ -3941,10 +4032,39 @@
     return added;
   }
 
+  function approveAssistWish(w) {
+    var id = w.id;
+    var types = w.type === 'both' ? ['day', 'night'] : [w.type];
+    var ref = db.collection('dists').doc(w.dateKey);
+    return ref.get().then(function (snap) {
+      var v = snap.exists ? snap.data() : {};
+      var as = v.assist || {};
+      var next = { day: (as.day || []).slice(), night: (as.night || []).slice() };
+      var added = [];
+      types.forEach(function (t) {
+        if (next[t].indexOf(w.nurseId) === -1) { next[t].push(w.nurseId); added.push(t); }
+      });
+      var batch = db.batch();
+      batch.update(db.collection('wishes').doc(id), {
+        status: 'approved', applied: true, appliedAt: nowTs(),
+        reviewedBy: state.uid, reviewedAt: nowTs()
+      });
+      if (added.length) batch.set(ref, { assist: next }, { merge: true });
+      return batch.commit().then(function () { return added; });
+    }).then(function (added) {
+      logChange('wish', 'قبول رغبة مساعد ' + w.dateKey + ' — ' + w.nurseId, { wish: id });
+      if (w.uid) notifyUser(w.uid, 'wish_answer', 'تم قبول رغبتك وأُضيفت إلى توزيع المساعدين ' + fmtShort(w.dateKey), w.dateKey);
+      closeSheet();
+      toast(added && added.length ? 'قُبلت وأُضيفت إلى توزيع المساعدين' : 'قُبلت — كانت مسجّلة بالفعل');
+    }).catch(function (e) { if (window.console) console.error(e); toast('تعذّر قبول الطلب'); });
+  }
+
   function approveWish(id) {
     var w = wishById(id);
     if (!w) return;
     if (!guardLocked(w.dateKey)) return;
+    var _n0 = nurseById(w.nurseId);
+    if (_n0 && (_n0.role === 'assistant' || _n0.role === 'asup')) return approveAssistWish(w);
     var ref = dayRef(w.dateKey);
     ref.get().then(function (snap) {
       var v = snap.exists ? snap.data() : {};
@@ -4364,7 +4484,7 @@
 
   /* نقل الشفتين في الجدول بعد قبول التبديل */
   function applySwapToDays(s) {
-    if (isLocked(s.from.dateKey) || isLocked(s.to.dateKey)) { toast('أحد اليومين منتهٍ ولا يمكن تعديله'); return; }
+    if (isLocked(s.from.dateKey) || isLocked(s.to.dateKey)) { toast('أحد اليومين منتهٍ ولا يمكن تعديله'); return Promise.reject({ code: 'day-locked' }); }
     var fromDay = state.assignments[s.from.dateKey] || H.emptyDay();
     var toDay = state.assignments[s.to.dateKey] || H.emptyDay();
     var nf = {
@@ -4428,10 +4548,32 @@
       });
   }
 
-  function retryApply(id) {
+  /* الاعتماد: مشرفة أو رئيسة، وليست طرفاً في الطلب — والاعتماد وحده يحرّك الجدول */
+  function approveSwap(id) {
     var s = null;
     for (var i = 0; i < state.swaps.length; i++) if (state.swaps[i].id === id) s = state.swaps[i];
     if (!s || s.status !== 'accepted' || s.applied) return;
+    if (s.requesterId === state.me || s.targetId === state.me) { toast('مش مسموح تعتمد تبديل أنت طرف فيه'); return; }
+    if (state.role !== 'head' && state.role !== 'supervisor') return;
+    var was = s.status;
+    s.status = 'approved'; s.approvedBy = state.uid; s.approvedAt = nowTs();
+    render();
+    db.collection(SWAPS).doc(id).update({ status: 'approved', approvedBy: state.uid, approvedAt: nowTs() })
+      .then(function () { return applySwapToDays(s); })
+      .then(function () { toast('تم اعتماد التبديل وتطبيقه على الجدول'); render(); })
+      .catch(function (e) {
+        if (e && e.code === 'day-locked') { toast('التبديل معتمد، لكن اليوم مقفول — افتح القفل وجرّب تاني'); render(); return; }
+        if (window.console) console.error(e);
+        s.status = was; s.approvedBy = null; s.approvedAt = null;
+        toast('تعذّر تطبيق التبديل بعد الاعتماد — راجع اليوم وجرّب تاني');
+        render();
+      });
+  }
+
+  function retryApply(id) {
+    var s = null;
+    for (var i = 0; i < state.swaps.length; i++) if (state.swaps[i].id === id) s = state.swaps[i];
+    if (!s || s.status !== 'approved' || s.applied) return;
     /* اليوم المقفول: رسالة واضحة بدل رفض صامت */
     var lk = state.locks || {};
     if (lk[s.from.dateKey] || lk[s.to.dateKey]) {
@@ -4442,6 +4584,7 @@
     applySwapToDays(s)
       .then(function () { toast('تم تطبيق التبديل على الجدول'); })
       .catch(function (e) {
+        if (e && e.code === 'day-locked') return;
         if (e && e.code === 'permission-denied') {
           toast('مش قادر أطبّق التبديل — فيه يوم مقفول. افتح القفل وجرّب تاني');
           return;
@@ -4466,6 +4609,7 @@
     var note = noteEl ? noteEl.value.trim() : '';
     if (!w || !w.mine || !w.theirs || !w.target) return;
     var tgt = nurseById(w.target);
+    if (!tgt || !tgt.uid) { toast('العضو ده لسه مالوش حساب — مش هينفع يقبل الطلب. اختار حد تاني.'); return; }
     var btn = $('[data-action="wiz-send"]');
     if (btn) { btn.disabled = true; btn.textContent = 'جارٍ الإرسال…'; }
 
@@ -4518,7 +4662,9 @@
 
     switch (act) {
       case 'close-sheet': closeSheet(); break;
+      case 'presence': openPresenceSheet(); break;
       case 'open-account': openAccount(); break;
+      case 'go-admin': closeSheet(); setView('admin'); break;
       case 'qv': setView(t.getAttribute('data-view')); break;
       case 'dist-print': printDist(); break;
       case 'slot-clear': { var sl = t.getAttribute('data-slot') || ''; if (sl) { window.__roomForce = null; saveRoom(sl, ''); toast('أُفرغت ' + sl); } break; }
@@ -4552,7 +4698,7 @@
       case 'sign-out': signOut(); break;
       case 'month-prev':
         if (state.monthIdx > 0) {
-          state.monthIdx--;
+          state.monthIdx--; assistSub = false; subscribeAssistMonth();
           var pm = monthInfo();
           ensureMonthLoaded(pm.y, pm.m, function () { render(); });
           render(); window.scrollTo(0, 0);
@@ -4560,7 +4706,7 @@
         break;
       case 'month-next':
         if (state.monthIdx < D.MONTHS.length - 1) {
-          state.monthIdx++;
+          state.monthIdx++; assistSub = false; subscribeAssistMonth();
           var nm = monthInfo();
           ensureMonthLoaded(nm.y, nm.m, function () { render(); });
           render(); window.scrollTo(0, 0);
@@ -4666,6 +4812,7 @@
       case 'req-accept': acceptSwap(id); break;
       case 'req-decline': resolveSwap(id, 'declined'); break;
       case 'req-cancel': resolveSwap(id, 'cancelled'); break;
+      case 'req-approve': approveSwap(id); break;
       case 'req-apply': retryApply(id); break;
       case 'wish-day': {
         /* يوم واحد = رغبة واحدة: إن كانت لها رغبة قائمة في هذا اليوم تُفتح للتعديل، ولا تُضاف ثانية */
@@ -4918,7 +5065,7 @@
     var hours = 0, nights = 0, fridays = 0, holidays = 0, full24 = 0, shifts = 0;
     (keys || []).forEach(function (k) {
       var rec = (state.assistDays || {})[k] || {};
-      var sh = rec.ashift || rec;
+      var sh = rec.assist || rec;
       var onDay = (sh.day || []).indexOf(id) >= 0;
       var onNight = (sh.night || []).indexOf(id) >= 0;
       if (onDay) { hours += (SH.day.hours || 12); shifts++; }
@@ -5403,7 +5550,7 @@
   /* ---------- المحادثة ---------- */
   /* كل رغباتها هذا الشهر — لا آخر واحدة فقط */
   function myMonthWish() {
-    var mk = monthKeyOf(monthInfo());
+    var mk = monthKeyOf(monthInfo().y, monthInfo().m);
     return (state.wishes || []).filter(function (w) {
       return w.nurseId === state.me && w.month === mk && w.status !== 'withdrawn';
     }).sort(function (a, b) { return String(a.dateKey).localeCompare(String(b.dateKey)); });
@@ -6425,7 +6572,7 @@
     morning: [
       'صباح الفل — يوم تمام',
       'صباح الخير — الشفت منوّر',
-      'صباح السكر — الشفت في الانتظار',
+      'صباح السكر — والشفت في انتظارك',
       'صباح الورد — ربنا يسهّل'
     ],
     noon: [
@@ -6596,6 +6743,29 @@
   });
 
   /* ---------- تحميل البيانات ---------- */
+  var wishSub = { role: null, unsub: null };
+  function subscribeWishes() {
+    if (!state.uid) return;
+    if (wishSub.unsub && wishSub.role === state.role) return;
+    if (wishSub.unsub) { try { wishSub.unsub(); } catch (e) { } wishSub.unsub = null; }
+    wishSub.role = state.role;
+    var reviewer = (state.role === 'head' || state.role === 'supervisor');
+    var wq = reviewer
+      ? db.collection('wishes').limit(500)
+      : db.collection('wishes').where('uid', '==', state.uid).limit(200);
+    wishSub.unsub = wq.onSnapshot(function (snap) {
+      var out = [];
+      snap.forEach(function (doc) { var v = doc.data(); v.id = doc.id; out.push(v); });
+      out.sort(function (x, y) { var a1 = (x.createdAt && x.createdAt.toMillis) ? x.createdAt.toMillis() : 0; var b1 = (y.createdAt && y.createdAt.toMillis) ? y.createdAt.toMillis() : 0; return b1 - a1; });
+      var pend = out.filter(function (w) { return w.status === 'pending'; }).length;
+      if (state.wishSeen === undefined) state.wishSeen = pend;
+      else if (pend > state.wishSeen && state.role !== 'nurse') notifyNewWish();
+      state.wishSeen = pend;
+      state.wishes = out;
+      render();
+    }, function (e) { if (window.console) console.error(e); });
+  }
+
   function subscribeAll() {
     db.collection(STAFF).onSnapshot(function (snap) {
       var head = null, list = [], sups = [], assist = [], asups = [];
@@ -6676,19 +6846,8 @@
       render();
     }, function (e) { if (window.console) console.error(e); });
 
-    var wq = (state.role === 'head' || state.role === 'supervisor')
-      ? db.collection('wishes').orderBy('createdAt', 'desc').limit(400)
-      : db.collection('wishes').where('uid', '==', state.uid).limit(200);
-    wq.onSnapshot(function (snap) {
-      var out = [];
-      snap.forEach(function (doc) { var v = doc.data(); v.id = doc.id; out.push(v); });
-      var pend = out.filter(function (w) { return w.status === 'pending'; }).length;
-      if (state.wishSeen === undefined) state.wishSeen = pend;
-      else if (pend > state.wishSeen && state.role !== 'nurse') notifyNewWish();
-      state.wishSeen = pend;
-      state.wishes = out;
-      render();
-    }, function (e) { if (window.console) console.error(e); });
+        subscribeWishes();
+
 
     function handleSwaps(out) {
       var pendingMine = out.filter(function (s) {
@@ -6751,6 +6910,7 @@
     showApp();
     loadDeptSettings();
     if (!subscribed) { subscribed = true; subscribeAll(); }
+    subscribeWishes();
     subscribeChat();
     subscribeDms();
     subscribePenalties();
