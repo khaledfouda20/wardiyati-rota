@@ -21,7 +21,7 @@
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap"></noscript>
-<link rel="stylesheet" href="styles.css?v=186">
+<link rel="stylesheet" href="styles.css?v=202">
 </head>
 <body>
 
@@ -189,8 +189,9 @@
   <button class="tab" type="button" data-tab="account" aria-label="حسابي">
     <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.6" r="3.5"/><path d="M5.4 19.7c0-3.3 3-5.6 6.6-5.6s6.6 2.3 6.6 5.6"/></svg></span><span class="tab-lbl">حسابي</span>
   </button>
+
   <button class="tab" type="button" data-tab="admin" aria-label="الإدارة">
-    <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.4h16"/><path d="M4 12h16"/><path d="M4 16.6h16"/><circle cx="9" cy="7.4" r="1.9"/><circle cx="15" cy="12" r="1.9"/><circle cx="8" cy="16.6" r="1.9"/></svg></span><span class="tab-lbl">الإدارة</span>
+    <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.4h16"/><path d="M4 12h16"/><path d="M4 16.6h16"/><circle cx="9" cy="7.4" r="1.9"/><circle cx="15" cy="12" r="1.9"/><circle cx="8" cy="16.6" r="1.9"/></svg></span><span class="tab-lbl">الإدارة</span>
   </button>
 </nav>
 
@@ -221,7 +222,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script src="data.js?v=27"></script>
 <script>window.PUSH_APP_ID="";</script>
-  <script src="app.js?v=191"></script>
+  <script src="app.js?v=223"></script>
 <script>
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', function () {
@@ -822,7 +823,7 @@ html[data-theme="light"] .btn-ghost{color:#0b1220;background:rgba(15,23,42,.06);
 
 /* ---------- print ---------- */
 #printArea{display:none}@media print{page{size:A4;margin:12mm}
-  body>*:not(#printArea){display:none !important}
+  body>*:not(#printArea):not(#reportRoot){display:none !important}
   #bgfx{display:none !important}
   #printArea{display:block !important;color:#000}
   #printArea .p-head{border-bottom:2px solid #111;padding-bottom:6px;margin-bottom:10px}
@@ -2758,5 +2759,19 @@ html[data-theme] body .mcol.over .mbar-fill{background:#dc2626!important}
 html[data-theme="dark"] body .mcol.met .mbar-fill{background:#22c55e!important}
 html[data-theme="dark"] body .mcol.short .mbar-fill{background:#f59e0b!important}
 html[data-theme="dark"] body .mcol.over .mbar-fill{background:#ef4444!important}
+
+@media print{
+  html,html[data-theme],body,html[data-theme] body{background:#fff !important;background-image:none !important;background-attachment:scroll !important}
+  html,body{overflow:visible !important;max-width:none !important}
+}
+
+@media print{
+  #printArea .p-table{table-layout:auto}
+  #printArea .p-table td{overflow-wrap:anywhere;word-break:break-word}
+  #printArea .p-table .c{width:auto;min-width:56px;white-space:nowrap}
+  #printArea .p-table th{padding:5px 6px}
+  #printArea .p-table td{padding:4px 6px}
+  #printArea .p-foot{margin-top:10px;break-before:avoid}
+}
 </style></body>
 </html>
