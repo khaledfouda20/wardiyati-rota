@@ -13,15 +13,11 @@
     ],
     "headers": [
       {
-        "source": "**",
+        "source": "/",
         "headers": [
           {
-            "key": "X-Content-Type-Options",
-            "value": "nosniff"
-          },
-          {
-            "key": "Referrer-Policy",
-            "value": "no-referrer"
+            "key": "Cache-Control",
+            "value": "no-cache, max-age=0, must-revalidate"
           }
         ]
       },
@@ -30,7 +26,34 @@
         "headers": [
           {
             "key": "Cache-Control",
-            "value": "no-cache, max-age=0"
+            "value": "no-cache, max-age=0, must-revalidate"
+          }
+        ]
+      },
+      {
+        "source": "**/*.css",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, max-age=0, must-revalidate"
+          }
+        ]
+      },
+      {
+        "source": "**/*.js",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, max-age=0, must-revalidate"
+          }
+        ]
+      },
+      {
+        "source": "**/*.json",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, max-age=0, must-revalidate"
           }
         ]
       }
@@ -38,5 +61,8 @@
   },
   "firestore": {
     "rules": "firestore.rules"
+  },
+  "database": {
+    "rules": "database.rules.json"
   }
 }
