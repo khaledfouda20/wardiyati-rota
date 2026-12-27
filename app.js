@@ -15,7 +15,7 @@
 
   /* ---------- الحالة ---------- */
   var auth = null, db = null;
-  var DAYS = 'days', SWAPS = 'swaps', STAFF = 'staff', USERS = 'users', CHAT = 'chat', NOTIFS = 'notifications';
+  var DAYS = 'days', SWAPS = 'swaps', STAFF = 'staff', USERS = 'users', NOTIFS = 'notifications';
 
   /* إشعارات الهاتف: لا شيء يُعرض ولا يُحمَّل قبل ضبط معرّف OneSignal */
   var PUSH = { appId: (window.PUSH_APP_ID || '') };
@@ -45,22 +45,6 @@
     adminQ: '',
     staffQ: '',
     wiz: null,
-    chat: [],
-    chatLimit: 30,
-    chatUnsub: null,
-    chatSeen: 0,
-    chatUnread: 0,
-    chatBuilt: false,
-    chatTab: 'group',
-    chatMode: null,
-    chatTopId: null,
-    dms: [],
-    dmUnsub: null,
-    dmReads: {},
-    dmUnread: {},
-    dmWith: null,
-    dmMsgs: [],
-    dmMsgUnsub: null,
     notifs: [],
     notifUnsub: null,
     notifUnread: 0,
@@ -94,7 +78,8 @@
     var U = D.ASUPS || [];
     for (var u = 0; u < U.length; u++) if (U[u].id === id) return U[u];
     if (state && state.me === id && state.myName) return { id: id, name: state.myName, job: '' };
-    return { id: id, name: 'غير معروف', job: '' };
+    /* الاسم ناقص محلياً — نعرض الكود بدل ادّعاء أن العضو «غير معروف» */
+    return { id: id, name: String(id), job: '', missing: true };
   }
   function initials(name) {
     var parts = String(name).trim().split(/\s+/);
@@ -250,15 +235,6 @@
         : 'التنبيهات';
       notifButton.setAttribute('aria-label', notifLabel);
       notifButton.setAttribute('title', notifLabel);
-    }
-    var cb = $('#chatBadge');
-    var chatTotal = (state.chatUnread || 0) + dmUnreadTotal();
-    if (cb) {
-      cb.hidden = !(chatTotal > 0);
-      cb.textContent = chatTotal > 99 ? '99+' : chatTotal;
-      var chatTab = cb.closest('.tab');
-      if (chatTab) chatTab.setAttribute('aria-label',
-        chatTotal > 0 ? 'المحادثة، ' + chatTotal + ' غير مقروء' : 'المحادثة');
     }
     var mi = monthInfo();
     $('#monthLabel').textContent = MONTH_NAMES[mi.m - 1] + ' ' + mi.y;
@@ -1765,6 +1741,7 @@
       if (!doc.exists) { ensureStaff(true); return; }
       var st = doc.data() || {};
       state.staffVer = st.staffVer || 0;
+      state.lockVer = st.lockVer || 0;
       /* أول مرة: رئيسة التمريض تُثبّت الختم مرة واحدة، فتُقرأ قائمة الطاقم من ذاكرة
          الجهاز بعدها حتى يتغيّر الطاقم. (الكتابة على settings محصورة بالرئيسة) */
       if (!st.staffVer && state.role === 'head') {
@@ -1780,7 +1757,8 @@
       if (st.maxWeek !== undefined && st.maxWeek !== null) D.setMaxWeek(st.maxWeek);
       render();
       ensureStaff();
-    }).catch(function (e) { if (window.console) console.error(e); ensureStaff(true); });
+      ensureLocks();
+    }).catch(function (e) { if (window.console) console.error(e); ensureStaff(true); ensureLocks(true); });
   }
 
   /* ---------- سجل التغييرات: قراءة فقط من التطبيق ---------- */
@@ -2479,7 +2457,7 @@
       if (!aq) return true;
       return n.name.indexOf(aq) !== -1 || String(n.code || '').toLowerCase().indexOf(aq) !== -1;
     };
-    return blocksFor.map(function (t) {
+    var blocks = blocksFor.map(function (t) {
       var list = day[t];
       var need = D.REQUIREMENT[t];
       var okCls = list.length >= need ? 'ok' : 'short';
@@ -2491,7 +2469,7 @@
       var shortNames = assigned.slice(0, 3).map(function (n) { return n.name.split(' ').slice(0, 2).join(' '); }).join('، ');
       var more = assigned.length > 3 ? ' +' + (assigned.length - 3) : '';
       var assignedRows = shown.map(function (n) {
-        return '<button type="button" class="an-row on t-' + t + '" data-action="toggle-nurse" data-key="' + sel +
+        return '<button type="button" class="an-row' + (n.missing ? ' pend' : ' on') + ' t-' + t + '" data-action="toggle-nurse" data-key="' + sel +
           '" data-type="' + t + '" data-nurse="' + n.id + '" aria-pressed="true">' +
           '<span class="an-name">' + esc(n.name.split(' ').slice(0, 2).join(' ')) + '</span>' +
           '<span class="an-code num">' + esc(n.code || n.id) + '</span>' +
@@ -2522,6 +2500,9 @@
           '<div class="an-grid">' + (assignedRows || '') + free + '</div>' : '') +
       '</div>';
     }).join('');
+    var note = D.STAFF.length ? '' :
+      '<div class="an-empty-note">قائمة الطاقم لسه بتتحمّل — الأسماء هتظهر أول ما توصل. لو فضلت كده، اضغط «إعادة المحاولة» فوق.</div>';
+    return note + blocks;
   }
 
   function canEditRota() { return state.role === 'head' || state.role === 'supervisor'; }
@@ -4817,11 +4798,44 @@
     var stale = !!(state.daysFromCache || state.staleErr);
     return stale && (off || state.staleErr === true || state.stampShow === true);
   }
+  /* إعادة المحاولة من نفسها: كل ٢٥ ثانية وهي ظاهرة، وعند رجوع التطبيق للمقدمة.
+     الزر اليدوي باقٍ كما هو. لا نعيد المحاولة عندما تكون الجلسة منتهية — هناك تسجيل دخول مطلوب. */
+  function stampRetryNow() {
+    if (document.visibilityState && document.visibilityState !== 'visible') return;
+    if (!stampVisible()) { try { stopStampRetry(); } catch (e) { } return; }
+    if (state.authDead) return;
+    try { probeNet(); } catch (e) { }
+    try { recoverSubs(0); } catch (e) { }
+  }
+  /* ٢٥ ثانية لأول محاولتين، ثم ٩٠، ثم ١٨٠ — مع تشتيت عشوائي بضع ثوانٍ
+     حتى لا تضرب كل الأجهزة في اللحظة نفسها عند عودة الشبكة أو تجدد الحصة. */
+  function stampRetryDelay() {
+    var n = state.retryCount || 0;
+    var base = n < 2 ? 25000 : (n < 4 ? 90000 : 180000);
+    var jit = Math.floor(Math.random() * 8000) - 4000;
+    return Math.max(8000, base + jit);
+  }
+  function startStampRetry() {
+    if (state.retryTimer) return;
+    state.retryTimer = setTimeout(function () {
+      state.retryTimer = null;
+      try { stampRetryNow(); } catch (e) { }
+      if (stampVisible()) {
+        state.retryCount = (state.retryCount || 0) + 1;
+        try { startStampRetry(); } catch (e) { }
+      } else { state.retryCount = 0; }
+    }, stampRetryDelay());
+  }
+  function stopStampRetry() {
+    if (state.retryTimer) { clearTimeout(state.retryTimer); state.retryTimer = null; }
+    state.retryCount = 0;
+  }
   function paintCacheStamp() {
     var el = document.getElementById('cacheStamp');
     if (!stampVisible()) {
       if (el) el.remove();
       document.body.classList.remove('wd-stamp');
+      try { stopStampRetry(); } catch (e) { }
       return;
     }
     if (!el) {
@@ -4829,8 +4843,15 @@
       el.id = 'cacheStamp';
       el.setAttribute('role', 'status');
       el.setAttribute('aria-live', 'polite');
+    }
+    /* الشريط يعيش داخل المحتوى كأول عنصر — لا يغطي شريط النشر ولا شريط التبويبات */
+    var host = document.getElementById('main');
+    if (host) {
+      if (el.parentElement !== host || host.firstElementChild !== el) host.insertBefore(el, host.firstChild);
+    } else if (el.parentElement !== document.body) {
       document.body.appendChild(el);
     }
+
     var when = '';
     try {
       var d = new Date(lastLiveAt());
@@ -4841,27 +4862,43 @@
       when = same ? ('النهاردة ' + hh) : (d.getDate() + ' ' + months[d.getMonth()] + ' — ' + hh);
     } catch (e) { when = ''; }
     el.style.pointerEvents = 'auto';
-    var ttl = 'مش قادرين نحدّث البيانات دلوقتي — دي آخر نسخة محفوظة على الجهاز';
-    var sub = 'أي تعديل دلوقتي مش هيوصل — استنى شوية وجرّب تاني.';
-    if (state.netDown) { ttl = 'مفيش اتصال بالإنترنت على الجهاز — دي آخر نسخة محفوظة على الجهاز'; sub = 'افتح أي موقع للتأكد، أو جرّب بيانات الموبايل بدل الواي فاي.'; }
-    else if (state.srvDown) { ttl = 'النت شغال بس مش قادرين نوصل لسيرفر التطبيق — دي آخر نسخة محفوظة على الجهاز'; sub = 'جرّب تاني بعد شوية.'; }
+    /* رسالة واحدة صادقة في كل الحالات: لا ندّعي شيئاً عن اتصال الجهاز نفسه،
+       لأن فحص جوجل قد يفشل والنت شغال، ولأن النتيجة تُحفظ من لحظة سابقة. */
+    var ttl = 'مش قادرين نوصل لسيرفر التطبيق دلوقتي — اللي على الشاشة آخر نسخة محفوظة على الجهاز';
+    var sub = 'أي تعديل دلوقتي مش هيوصل. جرّب تاني بعد شوية.';
     if (state.authDead) { ttl = 'محتاج تسجّل الدخول تاني — دي آخر نسخة محفوظة على الجهاز'; sub = 'الجلسة انتهت ومش قادرين نجدّدها.'; }
-    el.innerHTML = '<b>' + ttl + '</b>' +
-      '<span>آخر تحديث: ' + when + '</span>' +
-      '<span>' + sub + '</span>' +
-      '<button type="button" class="stamp-retry">' + (state.authDead ? 'تسجيل الدخول' : 'إعادة المحاولة') + '</button>';
+    var open = el.getAttribute('data-open') === '1';
+    el.innerHTML =
+      '<div class="stamp-row">' +
+        '<span class="stamp-dot" aria-hidden="true"></span>' +
+        '<b class="stamp-ttl">' + ttl + '</b>' +
+        '<button type="button" class="stamp-retry">' + (state.authDead ? 'تسجيل الدخول' : 'إعادة المحاولة') + '</button>' +
+      '</div>' +
+      '<div class="stamp-meta">' +
+        '<span>آخر تحديث: ' + when + '</span>' +
+        '<button type="button" class="stamp-more" aria-expanded="' + (open ? 'true' : 'false') + '">' +
+          (open ? 'إخفاء' : 'تفاصيل') + '</button>' +
+      '</div>' +
+      '<div class="stamp-sub"' + (open ? '' : ' hidden') + '>' + sub + '</div>';
     var rb = el.querySelector('.stamp-retry');
     if (rb) {
-      rb.style.cssText = 'margin-top:7px;pointer-events:auto;cursor:pointer;border:1px solid rgba(255,255,255,.4);' +
-        'background:rgba(255,255,255,.12);color:#fff;border-radius:10px;padding:5px 14px;' +
-        'font:800 11.5px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif';
-      rb.addEventListener('click', function () {
+      rb.addEventListener('click', function (ev) {
+        if (ev) { ev.preventDefault(); ev.stopPropagation(); }
         if (state.authDead) { try { showGate(); } catch (e) { } }
         else { try { recoverSubs(0); } catch (e) { } }
       });
     }
+    var mb = el.querySelector('.stamp-more');
+    if (mb) {
+      mb.addEventListener('click', function (ev) {
+        if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+        el.setAttribute('data-open', el.getAttribute('data-open') === '1' ? '0' : '1');
+        try { paintCacheStamp(); } catch (e) { }
+      });
+    }
     document.body.classList.add('wd-stamp');
     try { document.documentElement.style.setProperty('--stamp-h', el.offsetHeight + 'px'); } catch (e) { }
+    try { startStampRetry(); } catch (e) { }
   }
 
   /* تعذّرت التحديثات (429 / حصة / شبكة): ارفع الختم فوراً بدل الاكتفاء بالطباعة في الكونسول.
@@ -4876,7 +4913,11 @@
     try { paintCacheStamp(); } catch (x) { }
     /* خطأ في اشتراك الأيام: نحاول الاسترجاع بدل الجلوس على الكاش */
     try { probeNet(); } catch (x) { }
-    if (which !== 'staff') setTimeout(function () { try { recoverSubs(0); } catch (x) { } }, 1200);
+    /* خطأ متكرر كان يفتح دورة استرجاع كل ١.٧ ثانية (٤٢ محاولة في ٧٠ ثانية).
+       محاولة واحدة كل ٢٥ ثانية على الأكثر، والباقي يديره عدّاد الشريط. */
+    if (which !== 'staff' && (Date.now() - (state.lastRecoverAt || 0)) > 25000) {
+      setTimeout(function () { try { recoverSubs(0); } catch (x) { } }, 1200);
+    }
   }
 
   /* تمييز «الجهاز بلا نت» عن «النت شغال والسيرفر مش بيتوصل»:
@@ -4893,6 +4934,8 @@
       .then(function (r) {
         state.netDown = !r[0];
         state.srvDown = !!r[0] && !r[1];
+        /* للتشخيص فقط — لا تدخل في نص الرسالة */
+        if (window.console) console.log('[probe] gstatic', r[0], 'firestore', r[1]);
         try { paintCacheStamp(); } catch (e) { }
       }).catch(function () { });
   }
@@ -4902,6 +4945,7 @@
   function recoverSubs(tries) {
     if (state.recovering) return;
     state.recovering = true;
+    state.lastRecoverAt = Date.now();
     var p;
     try {
       p = (auth && auth.currentUser && auth.currentUser.getIdToken)
@@ -4912,14 +4956,20 @@
       state.authDead = false;
       state.recovering = false;
       try { subscribeDays(true); } catch (e) { }
+      try { locksLive = false; ensureLocks(true); } catch (e) { }
+      /* إعادة قراءة الطاقم مكلفة (١٢٢ قراءة) — نفعلها فقط إن كانت القائمة فارغة */
+      if (!D.STAFF || !D.STAFF.length) { staffLive = false; try { ensureStaff(true); } catch (e) { } }
       setTimeout(function () {
         if (state.daysFromCache || state.staleErr) {
-          if ((tries || 0) < 2) recoverSubs((tries || 0) + 1);
+          if ((tries || 0) < 1) recoverSubs((tries || 0) + 1);
         }
       }, 7000);
     }).catch(function (e) {
       state.recovering = false;
-      state.authDead = true;
+      /* فشل الشبكة ليس جلسة منتهية: لا نقول «سجّل الدخول» إلا لخطأ مصادقة حقيقي. */
+      var code = (e && e.code) ? String(e.code) : '';
+      var msg = (e && e.message) ? String(e.message) : '';
+      state.authDead = (msg === 'no-user') || (/^auth\//.test(code) && code !== 'auth/network-request-failed');
       if (window.console) console.error(e);
       try { paintCacheStamp(); } catch (x) { }
     });
@@ -4929,6 +4979,13 @@
     window.addEventListener('online', function () {
       state.daysFromCache = false;
       try { paintCacheStamp(); } catch (e) { }
+    });
+    /* رجوع التطبيق للمقدمة: محاولة فورية بدل انتظار العدّاد */
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible' && stampVisible()) { try { stampRetryNow(); } catch (e) { } }
+    });
+    window.addEventListener('focus', function () {
+      if (stampVisible()) { try { stampRetryNow(); } catch (e) { } }
     });
   }
 
@@ -4958,7 +5015,6 @@
       if (state.monthIdx === cur && D.MONTHS.length > cur + 1) state.monthIdx = cur + 1;
     }
     state.view = v;
-    if (v === 'chat') { state.chatUnread = 0; }
     render();
     window.scrollTo(0, 0);
   }
@@ -4985,6 +5041,7 @@
       unlockedByName: locked ? null : entry.byName,
       history: firebase.firestore.FieldValue.arrayUnion(entry)
     }, { merge: true }).then(function () {
+      bumpLockVer();
       toast(locked ? 'تم قفل اليوم' : 'تم فتح اليوم للتعديل');
       return true;
     }).catch(function (e) { if (window.console) console.error(e); toast('تعذّر تحديث القفل'); return false; });
@@ -5008,7 +5065,7 @@
         lastAction: 'قفل تلقائي'
       }, { merge: true });
     });
-    batch.commit().catch(function (e) { if (window.console) console.error(e); });
+    batch.commit().then(function () { bumpLockVer(); }, function (e) { if (window.console) console.error(e); });
   }
 
   /* ---------- فحوص الشفت: تحذيرات لا حواجز ----------
@@ -5389,7 +5446,7 @@
       case 'sign-out': signOut(); break;
       case 'month-prev':
         if (state.monthIdx > 0) {
-          state.monthIdx--; subscribeAssistMonth(true); subscribeDays(true);
+          state.monthIdx--; subscribeAssistMonth(true); subscribeDays(true); locksLive = false; ensureLocks(true);
           var pm = monthInfo();
           ensureMonthLoaded(pm.y, pm.m, function () { render(); });
           render(); window.scrollTo(0, 0);
@@ -5397,7 +5454,7 @@
         break;
       case 'month-next':
         if (state.monthIdx < D.MONTHS.length - 1) {
-          state.monthIdx++; subscribeAssistMonth(true); subscribeDays(true);
+          state.monthIdx++; subscribeAssistMonth(true); subscribeDays(true); locksLive = false; ensureLocks(true);
           var nm = monthInfo();
           ensureMonthLoaded(nm.y, nm.m, function () { render(); });
           render(); window.scrollTo(0, 0);
@@ -5536,20 +5593,6 @@
       case 'wish-approve-all': approveAllWishes(id); break;
       case 'wish-reject-all': openRejectAllSheet(id); break;
       case 'wish-reject-all-save': rejectAllWishes(id); break;
-      case 'chat-del': askDeleteChat(id); break;
-      case 'chat-del-yes': deleteChat(id); break;
-      case 'chat-older': loadOlderChat(); break;
-      case 'chat-tab':
-        state.chatTab = type === 'dm' ? 'dm' : 'group';
-        state.dmWith = null;
-        state.chatMode = null;
-        if (state.dmMsgUnsub) { try { state.dmMsgUnsub(); } catch (e) { } state.dmMsgUnsub = null; }
-        renderChat();
-        break;
-      case 'dm-open': openDm(id); break;
-      case 'dm-back': closeDm(); break;
-      case 'dm-new': openDmPicker(); break;
-      case 'dm-pick': openDm(id); break;
       case 'open-pen': closeSheet(); setView('pen'); break;
       case 'open-notifs': openNotifs(); break;
       case 'ics-open': openIcsSheet(); break;
@@ -5882,7 +5925,7 @@
   /* مشرف المساعدين: يرى التوزيعة (كارت المساعدين) وحسابه فقط */
   function asupChrome() {
     var allowedViews = ['dist', 'account'];
-    ['wish', 'dept', 'swap', 'chat', 'pen', 'admin', 'staff', 'home'].forEach(function (v) {
+    ['wish', 'dept', 'swap', 'pen', 'admin', 'staff', 'home'].forEach(function (v) {
       var el = document.getElementById('view-' + v);
       if (el && v !== 'home') el.innerHTML = '';
     });
@@ -5928,7 +5971,6 @@
     $$('.view').forEach(function (v) { v.hidden = true; });
     var view = $('#view-' + state.view);
     if (view) view.hidden = false;
-    document.body.classList.toggle('chat-open', state.view === 'chat');
 
     if (state.view === 'home') renderHome();
     if (state.view === 'calendar') renderCalendar();
@@ -5939,7 +5981,6 @@
     else if (state.view === 'swap') renderSwap();
     else if (state.view === 'dist') { renderDist(); }
     else if (state.view === 'wish') renderWish();
-    else if (state.view === 'chat') renderChat();
     else if (state.view === 'pen') renderPen();
 
     var tabView = state.view;
@@ -5951,7 +5992,6 @@
       if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
     if (window.__moreActive) window.__moreActive(state.view);
-    if (state.view === 'chat') { watchChatFit(); fitChat(); }
   }
 
   /* ---------- التنبيهات ---------- */
@@ -6015,7 +6055,17 @@
     if (addDays) d.setDate(d.getDate() + addDays);
     return d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + 'T' + pad2(hh) + pad2(mm) + '00';
   }
-  function exportMonths() { return [D.MONTHS[0], D.MONTHS[1]]; }
+  function exportMonths() {
+    /* D.MONTHS يبدأ من ١٢ شهراً مضت، فـ [0] و[1] ليسا هذا الشهر والقادم.
+       نأخذ فهرس الشهر الحالي ثم الشهر الذي بعده. */
+    var i = (typeof D.currentMonthIndex === 'function') ? D.currentMonthIndex() : 0;
+    var a = D.MONTHS[i], b = D.MONTHS[i + 1];
+    return b ? [a, b] : [a];
+  }
+  function shiftTitle(s) {
+    if (s && s.duty) return (s.type === 'day') ? 'إشراف شفت نهاري' : 'إشراف شفت ليلي';
+    return (s.type === 'day') ? 'شفت نهاري' : 'شفت ليلي';
+  }
   function myShiftsForExport() {
     var out = [];
     exportMonths().forEach(function (mi) {
@@ -6024,7 +6074,10 @@
       for (var d = 1; d <= n; d++) {
         var k = H.key(mi.y, mi.m, d);
         var t = myShiftOn(k, state.me);
-        if (t) out.push({ dateKey: k, type: t });
+        if (t) { out.push({ dateKey: k, type: t }); continue; }
+        /* شفت الإشراف: المشرف ليس في مصفوفات الشفتات، شفته في dutyDay/dutyNight */
+        var dt = dutyShiftOn(k, state.me);
+        if (dt) out.push({ dateKey: k, type: dt, duty: true });
       }
     });
     return out;
@@ -6043,16 +6096,18 @@
       var start = icsStamp(s.dateKey, parseInt(sh.start.slice(0, 2), 10), 0, 0);
       var end = icsStamp(s.dateKey, parseInt(sh.end.slice(0, 2), 10), 0, sh.overnight ? 1 : 0);
       lines.push('BEGIN:VEVENT',
-        'UID:' + state.me + '-' + s.dateKey + '-' + s.type + '@nurse-rota-eg',
+        'UID:' + state.me + '-' + s.dateKey + '-' + s.type + (s.duty ? '-duty' : '') + '@nurse-rota-eg',
         'DTSTAMP:' + icsStamp(todayKey(), 12, 0, 0) + 'Z',
         'DTSTART;TZID=Africa/Cairo:' + start,
         'DTEND;TZID=Africa/Cairo:' + end,
-        'SUMMARY:' + (s.type === 'day' ? 'شفت نهاري' : 'شفت ليلي'),
+        'SUMMARY:' + shiftTitle(s),
         'DESCRIPTION:عندنا شفت - ' + (D.DEPT || ''),
         'LOCATION:' + (D.DEPT || ''),
         'TRANSP:OPAQUE',
         'BEGIN:VALARM','ACTION:DISPLAY',
-        'DESCRIPTION:' + (s.type === 'day' ? 'شفتك النهاري بعد ' : 'شفتك الليلي بعد ') + lead + ' ساعة',
+        'DESCRIPTION:' + (s.duty
+          ? ((s.type === 'day' ? 'إشرافك على الشفت النهاري بعد ' : 'إشرافك على الشفت الليلي بعد '))
+          : (s.type === 'day' ? 'شفتك النهاري بعد ' : 'شفتك الليلي بعد ')) + lead + ' ساعة',
         'TRIGGER:-PT' + lead + 'H','END:VALARM','END:VEVENT');
     });
     lines.push('END:VCALENDAR');
@@ -6093,7 +6148,7 @@
       return utc.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
     };
     var url = 'https://calendar.google.com/calendar/render?action=TEMPLATE' +
-      '&text=' + encodeURIComponent(s.type === 'day' ? 'شفت نهاري' : 'شفت ليلي') +
+      '&text=' + encodeURIComponent(shiftTitle(s)) +
       '&dates=' + toUtc(start) + '/' + toUtc(end) +
       '&details=' + encodeURIComponent(D.DEPT || '') +
       '&location=' + encodeURIComponent(D.DEPT || '');
@@ -6187,8 +6242,11 @@
   }
 
   function openIcsSheet() {
-    var count = myShiftsForExport().length;
-    openSheet(sheetHead('تنبيه الشفتات على تقويم هاتفك', count ? (count + ' شفت في هذا الشهر والقادم') : 'لا شفتات في هذا الشهر والقادم') +
+    var icsList = myShiftsForExport();
+    var count = icsList.length;
+    var hasDuty = icsList.some(function (x) { return !!x.duty; });
+    var cntText = count ? (count + (hasDuty ? ' شفت وإشراف في هذا الشهر والقادم' : ' شفت في هذا الشهر والقادم')) : 'لا شفتات في هذا الشهر والقادم';
+    openSheet(sheetHead('تنبيه الشفتات على تقويم هاتفك', cntText) +
       '<p class="small" style="margin:0 0 10px">بنضيف شفتاتك لتقويم الموبايل مرة واحدة، والتنبيه يوصلك قبل كل شفت بالوقت اللي تختاره تحت. ده التنبيه المضمون — بيشتغل من غير نت ومن غير ما التطبيق يكون مفتوح.</p>' +
       '<p class="small muted" style="margin:0 0 10px">لو اتغيرت أي شفت، نزّل الملف تاني: بيحدّث نفس الشفتات بدل ما يكرّرها.</p>' +
       '<label class="gate-lbl">وقت التنبيه قبل الشفت</label>' +
@@ -6236,554 +6294,6 @@
       if (window.console) console.error(e);
       toast('تعذّر تحديث التنبيهات');
     });
-  }
-
-  /* ---------- المحادثة ---------- */
-  /* كل رغباتها هذا الشهر — لا آخر واحدة فقط */
-  function myMonthWish() {
-    var mk = monthKeyOf(monthInfo().y, monthInfo().m);
-    return (state.wishes || []).filter(function (w) {
-      return w.nurseId === state.me && w.month === mk && w.status !== 'withdrawn';
-    }).sort(function (a, b) { return String(a.dateKey).localeCompare(String(b.dateKey)); });
-  }
-  function myWishText() {
-    var list = myMonthWish();
-    if (!list.length) return 'لا رغبات محددة';
-    var parts = list.slice(0, 4).map(function (w) { return fmtShort(w.dateKey) + ' ' + wishShort(w.type); });
-    return list.length + (list.length === 1 ? ' رغبة · ' : ' رغبات · ') +
-      parts.join('، ') + (list.length > 4 ? ' …' : '');
-  }
-
-  function chatStamp(ts) { return ts && ts.toDate ? ts.toDate() : (ts ? new Date(ts) : null); }
-  function chatTime(ts) {
-    var d = chatStamp(ts);
-    if (!d) return 'الآن';
-    return H.pad(d.getHours()) + ':' + H.pad(d.getMinutes());
-  }
-  function chatDayLabel(ts) {
-    var d = chatStamp(ts);
-    if (!d) return '';
-    var k = H.keyOf(d);
-    if (k === todayKey()) return 'اليوم';
-    var y = new Date(); y.setDate(y.getDate() - 1);
-    if (k === H.keyOf(y)) return 'أمس';
-    return DOW[d.getDay()] + ' ' + d.getDate() + ' ' + MONTH_NAMES[d.getMonth()];
-  }
-  function chatRoleBadge(role) {
-    if (role === 'head') return '<span class="msg-badge">إدارة التمريض</span>';
-    if (role === 'supervisor') return '<span class="msg-badge">إشراف</span>';
-    return '';
-  }
-  function chatCanDelete(m) {
-    return state.role === 'head' || state.role === 'supervisor';
-  }
-
-  var SEND_ICON = '<svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M21.4 3.1 3 10.4c-.9.35-.9 1.6 0 1.95l6.55 2.55 2.55 6.55c.35.9 1.6.9 1.95 0L21.4 3.1Z"/></svg>';
-
-  function roleLabelOf(n) {
-    if (!n) return '';
-    if (n.role === 'head') return 'إدارة التمريض';
-    if (n.role === 'supervisor') return 'إشراف';
-    return n.job || 'تمريض';
-  }
-  function dmConvId(a, b) { return [String(a), String(b)].sort().join('__'); }
-  function dmUnreadTotal() {
-    var t = 0;
-    Object.keys(state.dmUnread || {}).forEach(function (k) { t += state.dmUnread[k] || 0; });
-    return t;
-  }
-  function otherOf(conv) {
-    var ids = conv.memberIds || [];
-    return ids[0] === state.me ? ids[1] : ids[0];
-  }
-
-  function chatSwitchHTML(active) {
-    var un = dmUnreadTotal();
-    return '<div class="seg">' +
-      '<button type="button" class="seg-btn' + (active === 'group' ? ' on' : '') + '" data-action="chat-tab" data-type="group">القسم</button>' +
-      '<button type="button" class="seg-btn' + (active === 'dm' ? ' on' : '') + '" data-action="chat-tab" data-type="dm">الخاصة' +
-        (un ? '<span class="seg-badge num">' + un + '</span>' : '') + '</button>' +
-      '</div>';
-  }
-
-  function composerHTML(prefix) {
-    return '<form class="chat-compose" id="' + prefix + 'Form">' +
-      '<textarea id="' + prefix + 'Text" rows="1" maxlength="1000" placeholder="كتابة رسالة…" aria-label="رسالة" enterkeyhint="send" autocomplete="off" autocorrect="off"></textarea>' +
-      '<button class="chat-send" type="submit" id="' + prefix + 'Send" aria-label="إرسال">' + SEND_ICON + '</button>' +
-      '</form>';
-  }
-
-  function wireComposer(prefix, send) {
-    var form = $('#' + prefix + 'Form'), ta = $('#' + prefix + 'Text');
-    if (!form || !ta) return;
-    form.addEventListener('submit', function (ev) { ev.preventDefault(); send(); });
-    ta.addEventListener('input', function () {
-      this.style.height = 'auto';
-      this.style.height = Math.min(104, this.scrollHeight) + 'px';
-    });
-    ta.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); send(); }
-    });
-  }
-
-  function wireMsgReveal(list) {
-    if (!list || list.__revealWired) return;
-    list.__revealWired = true;
-    list.addEventListener('click', function (ev) {
-      var t = ev.target;
-      var txt = (t && t.closest) ? t.closest('.msg-text') : null;
-      if (!txt) return;
-      var row = txt.closest('.msg');
-      if (!row || !row.querySelector('.msg-del')) return;
-      var wasOpen = row.classList.contains('reveal');
-      list.querySelectorAll('.msg.reveal').forEach(function (r) { r.classList.remove('reveal'); });
-      if (!wasOpen) row.classList.add('reveal');
-    });
-  }
-
-  function chatEmptyHTML(title, hint) {
-    return '<div class="chat-empty"><div class="ce-ico">' +
-      '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 11.7c0 3.9-3.8 7-8.4 7-1 0-1.9-.1-2.8-.4L4.2 20l1.1-3.4c-.9-1.3-1.4-2.9-1.4-4.6 0-3.9 3.8-7 8.4-7s8.3 3.1 8.3 6.7Z"/></svg>' +
-      '</div><b>' + esc(title) + '</b><p>' + esc(hint) + '</p></div>';
-  }
-
-  /* الارتفاع الحقيقي المتاح: رأس + شريط تبويب + لوحة المفاتيح إن كانت مفتوحة.
-     visualViewport هو المصدر الصحيح على iOS، لا 100dvh. */
-  function fitChat() {
-    var v = $('#view-chat');
-    if (!v || v.hidden) return;
-    var vv = window.visualViewport;
-    var vh = (vv && vv.height) ? vv.height : window.innerHeight;
-    var hdr = document.querySelector('.app-header');
-    var tab = document.querySelector('.tabbar');
-    var top = hdr ? hdr.getBoundingClientRect().bottom + 12 : 12;
-    var gap = 12;
-    if (tab) {
-      var tb = tab.getBoundingClientRect();
-      if (tb.height) gap = Math.max(10, Math.round(vh - tb.top) + 6);
-    }
-    v.style.height = Math.max(220, Math.round(vh - top - gap)) + 'px';
-  }
-  function watchChatFit() {
-    if (window.__chatFitBound) return;
-    window.__chatFitBound = true;
-    var run = function () { fitChat(); };
-    window.addEventListener('resize', run);
-    window.addEventListener('orientationchange', function () { setTimeout(run, 260); });
-    if (window.visualViewport) {
-      window.visualViewport.addEventListener('resize', run);
-      window.visualViewport.addEventListener('scroll', run);
-    }
-  }
-
-  function renderChat() {
-    var host = $('#view-chat');
-    if (!host) return;
-    var mode = state.dmWith ? 'thread' : (state.chatTab === 'dm' ? 'dm' : 'group');
-    if (state.chatMode === mode && !$('#chatList') && !$('#dmList') && !$('#threadList')) state.chatMode = null;
-    if (state.chatMode !== mode) { state.chatMode = mode; buildChat(host, mode); }
-    if (mode === 'group') paintChat();
-    else if (mode === 'dm') paintDmList();
-    else paintThread();
-  }
-
-  function buildChat(host, mode) {
-    if (mode === 'group') {
-      host.innerHTML = '<div class="chat-wrap">' +
-        '<div class="card card-tight chat-head">' +
-          '<div class="chat-bar"><h2>المحادثة</h2><span class="small muted num" id="chatCount"></span></div>' +
-          chatSwitchHTML('group') +
-          '<div class="small muted" style="margin-top:6px">مساحة القسم للتبديلات والأسئلة بين الفريق.</div>' +
-        '</div>' +
-        '<div class="chat-list" id="chatList"></div>' +
-        composerHTML('chat') +
-      '</div>';
-      wireComposer('chat', sendChat);
-      wireMsgReveal($('#chatList'));
-      $('#chatList').addEventListener('scroll', function () {
-        if (this.scrollTop < 40) loadOlderChat();
-      });
-      fitChat();
-      (function (l) { if (l) requestAnimationFrame(function () { l.scrollTop = l.scrollHeight; }); })($('#chatList'));
-      return;
-    }
-    if (mode === 'dm') {
-      host.innerHTML = '<div class="chat-wrap">' +
-        '<div class="card card-tight chat-head">' +
-          '<div class="chat-bar"><h2>الرسائل الخاصة</h2>' +
-            '<button type="button" class="btn btn-ghost" style="min-height:34px;padding:0 12px;font-size:12px" data-action="dm-new">رسالة جديدة</button>' +
-          '</div>' +
-          chatSwitchHTML('dm') +
-          '<div class="small muted" style="margin-top:6px">لا يقرأ هذه المحادثات غير طرفيها.</div>' +
-        '</div>' +
-        '<div class="dm-list" id="dmList"></div>' +
-      '</div>';
-      return;
-    }
-    var n = nurseById(state.dmWith.nurseId);
-    host.innerHTML = '<div class="chat-wrap">' +
-      '<div class="card card-tight chat-head">' +
-        '<div class="chat-bar">' +
-          '<button type="button" class="btn btn-ghost" style="min-height:34px;padding:0 12px;font-size:12px" data-action="dm-back">‹ رجوع</button>' +
-          '<span class="small muted">🔒 خاصة بطرفيها فقط</span>' +
-        '</div>' +
-        '<div class="thread-head">' + avatarHTML(n.id, 'msg-av') +
-          '<div class="msg-body"><div class="acct-name">' + esc(n.name) + '</div>' +
-          '<div class="acct-role">' + esc(roleLabelOf(n)) + '</div></div>' +
-        '</div>' +
-      '</div>' +
-      '<div class="chat-list" id="threadList"></div>' +
-      composerHTML('dm') +
-    '</div>';
-    wireComposer('dm', sendDm);
-    wireMsgReveal($('#threadList'));
-    fitChat();
-    (function (l) { if (l) requestAnimationFrame(function () { l.scrollTop = l.scrollHeight; }); })($('#threadList'));
-  }
-
-  function paintThread() {
-    var list = $('#threadList');
-    if (!list) return;
-    var msgs = (state.dmMsgs || []).slice().sort(function (a, b) {
-      return ((a.createdAt && a.createdAt.seconds) || 0) - ((b.createdAt && b.createdAt.seconds) || 0);
-    });
-    var prevH = list.scrollHeight, prevTop = list.scrollTop;
-    var nearBottom = prevH - prevTop - list.clientHeight < 90;
-    var html = '', lastDay = '', lastKey = null;
-    msgs.forEach(function (m) {
-      var day = chatDayLabel(m.createdAt);
-      if (day && day !== lastDay) {
-        lastDay = day;
-        lastKey = null;
-        html += '<div class="day-div"><span>' + esc(day) + '</span></div>';
-      }
-      var mine = m.uid === state.uid;
-      var key = mine ? '__me' : (m.uid || m.nurseId || m.name || '');
-      var runMid = (key === lastKey);
-      lastKey = key;
-      html += '<div class="msg' + (mine ? ' mine' : '') + (runMid ? ' run-mid' : '') + '">' +
-        (runMid ? '<span class="msg-av-spacer"></span>' : avatarHTML(m.nurseId, 'msg-av')) +
-        '<div class="msg-body">' +
-          ((mine || runMid) ? '' : '<div class="msg-top"><span class="msg-name">' + esc(m.name || 'عضو') + '</span></div>') +
-          '<div class="msg-text">' + esc(m.text) + '<span class="msg-meta num">' + chatTime(m.createdAt) + '</span></div>' +
-        '</div>' +
-      '</div>';
-    });
-    if (!msgs.length) html = chatEmptyHTML('لا رسائل بعد', 'اكتب أول رسالة لبدء المحادثة.');
-    list.innerHTML = html;
-    if (nearBottom) {
-      list.scrollTop = list.scrollHeight;
-      requestAnimationFrame(function () { list.scrollTop = list.scrollHeight; });
-    } else list.scrollTop = prevTop + (list.scrollHeight - prevH);
-  }
-
-  function paintDmList() {
-    var host = $('#dmList');
-    if (!host) return;
-    var list = state.dms || [];
-    if (!list.length) {
-      host.innerHTML = '<div class="empty-state">لا توجد محادثات خاصة بعد. الضغط على «رسالة جديدة» لبدء واحدة.</div>';
-      return;
-    }
-    host.innerHTML = list.map(function (c) {
-      var other = otherOf(c);
-      var n = nurseById(other);
-      var un = state.dmUnread[c.id] || 0;
-      return '<button type="button" class="dm-row" data-action="dm-open" data-id="' + esc(other) + '">' +
-        avatarHTML(other, 'msg-av') +
-        '<span class="dm-tx"><span class="dm-n">' + esc(n.name) + '</span>' +
-        '<span class="dm-last">' + esc(c.lastText || 'لا رسائل') + '</span></span>' +
-        '<span class="dm-meta">' + (c.lastAt ? '<span class="num">' + chatTime(c.lastAt) + '</span>' : '') +
-        (un ? '<span class="dm-un num">' + un + '</span>' : '') + '</span>' +
-        '</button>';
-    }).join('');
-  }
-
-  function subscribeDms() {
-    if (state.dmUnsub) { try { state.dmUnsub(); } catch (e) { } }
-    state.dmUnsub = db.collection('dms').where('members', 'array-contains', state.uid)
-      .onSnapshot(function (snap) {
-        var out = [];
-        snap.forEach(function (doc) { var v = doc.data(); v.id = doc.id; out.push(v); });
-        out.sort(function (a, b) {
-          return ((b.lastAt && b.lastAt.seconds) || 0) - ((a.lastAt && a.lastAt.seconds) || 0);
-        });
-        state.dms = out;
-        out.forEach(function (c) {
-          if (state.dmReads[c.id] === undefined) {
-            db.collection('dms').doc(c.id).collection('reads').doc(state.uid).get().then(function (s) {
-              state.dmReads[c.id] = (s.exists && s.data().at && s.data().at.toMillis) ? s.data().at.toMillis() : 0;
-              refreshUnread(c);
-            }).catch(function () { state.dmReads[c.id] = 0; refreshUnread(c); });
-          } else {
-            refreshUnread(c);
-          }
-        });
-        if (state.chatMode === 'dm' || state.chatMode === 'thread') paintDmList();
-        else if (state.view !== 'chat') renderHeader();
-      }, function (e) { if (window.console) console.error(e); });
-  }
-
-  function refreshUnread(conv) {
-    var readAt = state.dmReads[conv.id] || 0;
-    var lastMillis = (conv.lastAt && conv.lastAt.seconds) ? conv.lastAt.seconds * 1000 : 0;
-    if (!lastMillis || conv.lastUid === state.uid || lastMillis <= readAt) {
-      state.dmUnread[conv.id] = 0;
-      if (state.chatMode === 'dm') paintDmList();
-      if (state.view !== 'chat') renderHeader();
-      return;
-    }
-    db.collection('dms').doc(conv.id).collection('msgs')
-      .where('createdAt', '>', new Date(readAt)).limit(50).get()
-      .then(function (q) {
-        var c = 0;
-        q.forEach(function (d) { if (d.data().uid !== state.uid) c++; });
-        state.dmUnread[conv.id] = c;
-        if (state.chatMode === 'dm') paintDmList();
-        if (state.view !== 'chat') renderHeader();
-      }).catch(function (e) { if (window.console) console.error(e); });
-  }
-
-  function threadRef() {
-    return db.collection('dms').doc(dmConvId(state.uid, state.dmWith.uid));
-  }
-
-  function openDm(nurseId) {
-    var n = nurseById(nurseId);
-    if (!n || !n.uid) { toast('هذا الحساب غير جاهز للمراسلة'); return; }
-    state.dmWith = { nurseId: nurseId, uid: n.uid };
-    state.chatMode = null;
-    closeSheet();
-    subscribeThread();
-    renderChat();
-    window.scrollTo(0, 0);
-  }
-
-  function closeDm() {
-    state.dmWith = null;
-    state.chatTab = 'dm';
-    state.chatMode = null;
-    if (state.dmMsgUnsub) { try { state.dmMsgUnsub(); } catch (e) { } state.dmMsgUnsub = null; }
-    state.dmMsgs = [];
-    renderChat();
-    window.scrollTo(0, 0);
-  }
-
-  function subscribeThread() {
-    if (state.dmMsgUnsub) { try { state.dmMsgUnsub(); } catch (e) { } }
-    state.dmMsgs = [];
-    state.dmMsgUnsub = threadRef().collection('msgs').orderBy('createdAt', 'desc').limit(60)
-      .onSnapshot(function (snap) {
-        var out = [];
-        snap.forEach(function (d) { var v = d.data(); v.id = d.id; out.push(v); });
-        state.dmMsgs = out;
-        if (state.chatMode === 'thread') paintThread();
-      }, function (e) { if (window.console) console.error(e); });
-    markDmRead();
-  }
-
-  function markDmRead() {
-    if (!state.dmWith) return;
-    var id = dmConvId(state.uid, state.dmWith.uid);
-    var known = (state.dms || []).some(function (c) { return c.id === id; });
-    if (!known) return;
-    db.collection('dms').doc(id).collection('reads').doc(state.uid)
-      .set({ at: nowTs() }, { merge: true }).then(function () {
-        state.dmReads[id] = Date.now();
-        state.dmUnread[id] = 0;
-        if (state.chatMode === 'dm') paintDmList();
-        if (state.view !== 'chat') renderHeader();
-      }).catch(function (e) { if (window.console) console.error(e); });
-  }
-
-  function sendDm() {
-    var ta = $('#dmText');
-    if (!ta || !state.dmWith) return;
-    var text = String(ta.value || '').trim();
-    if (!text) return;
-    if (text.length > 1000) text = text.slice(0, 1000);
-    var btn = $('#dmSend');
-    if (btn) btn.disabled = true;
-    var me = nurseById(state.me), other = state.dmWith;
-    var ref = threadRef();
-    var members = [state.uid, other.uid].sort();
-    var msg = {
-      text: text, uid: state.uid, nurseId: state.me, name: me.name || '',
-      members: members, createdAt: nowTs()
-    };
-    var known = (state.dms || []).some(function (c) { return c.id === dmConvId(state.uid, other.uid); });
-    Promise.resolve(known ? null : ref.set({
-      members: members,
-      memberIds: [state.me, other.nurseId].sort(),
-      createdAt: nowTs()
-    }).catch(function () { return null; })).then(function () {
-      return ref.collection('msgs').add(msg);
-    }).then(function () {
-      return ref.update({
-        lastText: text.slice(0, 140),
-        lastAt: nowTs(),
-        lastUid: state.uid,
-        lastName: me.name || ''
-      });
-    }).then(function () {
-      if (btn) btn.disabled = false;
-      ta.value = '';
-      ta.style.height = 'auto';
-      notifyUser(other.uid, 'dm', 'رسالة خاصة من ' + (me.name || '').split(' ')[0], '');
-      var l = $('#threadList');
-      if (l) l.scrollTop = l.scrollHeight;
-      markDmRead();
-    }).catch(function (e) {
-      if (window.console) console.error(e);
-      if (btn) btn.disabled = false;
-      toast('تعذّر إرسال الرسالة');
-    });
-  }
-
-  function openDmPicker() {
-    var q = '';
-    var people = (D.STAFF || []).concat(D.SUPERVISORS || []).concat([D.HEAD]).filter(function (n) {
-      return n && n.id !== state.me && n.uid;
-    });
-    function rows() {
-      var needle = q.trim();
-      var list = people.filter(function (n) {
-        return !needle || n.name.indexOf(needle) !== -1 || String(n.code || '').indexOf(needle) !== -1;
-      }).slice(0, 60);
-      if (!list.length) return '<div class="empty-state">لا نتائج</div>';
-      return list.map(function (n) {
-        return '<button type="button" class="id-item sel" style="cursor:pointer" data-action="dm-pick" data-id="' + esc(n.id) + '">' +
-          avatarHTML(n.id, 'id-av') +
-          '<span class="id-tx"><span class="id-n">' + esc(n.name) + '</span>' +
-          '<span class="id-r">' + esc(roleLabelOf(n)) + ' · <span class="num">' + esc(n.code || n.id) + '</span></span></span>' +
-          '</button>';
-      }).join('');
-    }
-    openSheet(sheetHead('رسالة خاصة', 'اختيار عضو لبدء محادثة خاصة') +
-      '<input class="gate-in" id="dmPickQ" type="text" placeholder="بحث بالاسم أو الكود" style="margin-bottom:10px">' +
-      '<div id="dmPickList">' + rows() + '</div>');
-    var inp = $('#dmPickQ');
-    if (inp) inp.addEventListener('input', function () {
-      q = this.value || '';
-      var l = $('#dmPickList');
-      if (l) l.innerHTML = rows();
-    });
-  }
-
-  function paintChat() {
-    var list = $('#chatList');
-    if (!list) return;
-    var msgs = state.chat.slice().sort(function (a, b) {
-      return ((a.createdAt && a.createdAt.seconds) || 0) - ((b.createdAt && b.createdAt.seconds) || 0);
-    });
-    var prevH = list.scrollHeight, prevTop = list.scrollTop;
-    var nearBottom = prevH - prevTop - list.clientHeight < 90;
-    var html = '';
-    if (msgs.length >= state.chatLimit) {
-      html += '<button type="button" class="chat-more" data-action="chat-older">تحميل رسائل أقدم</button>';
-    }
-    var lastDay = '', lastKey = null;
-    msgs.forEach(function (m) {
-      var day = chatDayLabel(m.createdAt);
-      if (day && day !== lastDay) {
-        lastDay = day;
-        lastKey = null;
-        html += '<div class="day-div"><span>' + esc(day) + '</span></div>';
-      }
-      var mine = m.uid === state.uid;
-      var key = mine ? '__me' : (m.uid || m.nurseId || m.name || '');
-      var runMid = (key === lastKey);
-      lastKey = key;
-      html += '<div class="msg' + (mine ? ' mine' : '') + (runMid ? ' run-mid' : '') + '">' +
-        (runMid ? '<span class="msg-av-spacer"></span>' : avatarHTML(m.nurseId, 'msg-av')) +
-        '<div class="msg-body">' +
-          ((mine || runMid) ? '' : '<div class="msg-top"><span class="msg-name">' + esc(m.name || 'عضو') + '</span>' + chatRoleBadge(m.role) + '</div>') +
-          '<div class="msg-text">' + esc(m.text) + '<span class="msg-meta num">' + chatTime(m.createdAt) + '</span>' +
-            (chatCanDelete(m) ? '<button type="button" class="msg-del" data-action="chat-del" data-id="' + m.id + '" aria-label="حذف الرسالة">✕</button>' : '') +
-          '</div>' +
-        '</div>' +
-      '</div>';
-    });
-    if (!msgs.length) html = chatEmptyHTML('لا توجد رسائل بعد', 'اكتب أول رسالة لأهل القسم.');
-    list.innerHTML = html;
-    var cc = $('#chatCount');
-    if (cc) cc.textContent = msgs.length ? (msgs.length + ' رسالة') : '';
-    if (nearBottom) list.scrollTop = list.scrollHeight;
-    else list.scrollTop = prevTop + (list.scrollHeight - prevH);
-  }
-
-  function sendChat() {
-    var ta = $('#chatText');
-    if (!ta) return;
-    var text = String(ta.value || '').trim();
-    if (!text) return;
-    if (text.length > 1000) text = text.slice(0, 1000);
-    var btn = $('#chatSend');
-    if (btn) btn.disabled = true;
-    var me = nurseById(state.me);
-    db.collection(CHAT).add({
-      text: text,
-      uid: state.uid,
-      nurseId: state.me,
-      name: me.name || '',
-      role: state.role,
-      createdAt: nowTs()
-    }).then(function () {
-      if (btn) btn.disabled = false;
-      ta.value = '';
-      ta.style.height = 'auto';
-      var l = $('#chatList');
-      if (l) l.scrollTop = l.scrollHeight;
-    }).catch(function (e) {
-      if (window.console) console.error(e);
-      if (btn) btn.disabled = false;
-      toast('تعذّر إرسال الرسالة — يُرجى التحقق من الاتصال');
-    });
-  }
-
-  function askDeleteChat(id) {
-    var m = state.chat.filter(function (x) { return x.id === id; })[0];
-    if (!m) return;
-    openSheet(sheetHead('حذف الرسالة', 'لا يمكن التراجع بعد الحذف') +
-      '<div class="note" style="margin-bottom:10px">' + esc(String(m.text || '').slice(0, 240)) + '</div>' +
-      '<div class="small muted" style="margin-bottom:10px">' + esc(m.name || '') + ' · <span class="num">' + chatTime(m.createdAt) + '</span></div>' +
-      '<button type="button" class="btn btn-danger btn-block" data-action="chat-del-yes" data-id="' + id + '">حذف الرسالة</button>' +
-      '<button type="button" class="btn btn-ghost btn-block" style="margin-top:8px" data-action="close-sheet">إلغاء</button>');
-  }
-
-  function deleteChat(id) {
-    db.collection(CHAT).doc(id).delete().then(function () {
-      closeSheet();
-      toast('تم حذف الرسالة');
-    }).catch(function (e) {
-      if (window.console) console.error(e);
-      closeSheet();
-      toast('الحذف لإدارة التمريض وفريق الإشراف فقط');
-    });
-  }
-
-  function loadOlderChat() {
-    if (state.chat.length < state.chatLimit) return;
-    if (state.chatLimit >= 300) return;
-    state.chatLimit += 20;
-    subscribeChat();
-  }
-
-  function subscribeChat() {
-    if (state.chatUnsub) { try { state.chatUnsub(); } catch (e) { } }
-    state.chatUnsub = db.collection(CHAT).orderBy('createdAt', 'desc').limit(state.chatLimit)
-      .onSnapshot(function (snap) {
-        var out = [];
-        snap.forEach(function (doc) { var v = doc.data(); v.id = doc.id; out.push(v); });
-        var topId = out.length ? out[0].id : null;
-        if (state.chatTopId && topId && topId !== state.chatTopId && state.view !== 'chat') {
-          state.chatUnread += 1;
-        }
-        state.chatTopId = topId;
-        state.chatSeen = out.length;
-        state.chat = out;
-        if (state.view === 'chat') paintChat(); else renderHeader();
-      }, function (e) { if (window.console) console.error(e); });
   }
 
   /* ---------- الجزاءات ---------- */
@@ -7075,18 +6585,10 @@
   function showGate() {
     state.me = null;
     state.ready = false;
-    state.chat = []; state.chatBuilt = false; state.chatLimit = 30;
-    state.chatSeen = 0; state.chatUnread = 0;
-    state.chatTab = 'group'; state.chatMode = null; state.chatTopId = null;
-    state.dms = []; state.dmReads = {}; state.dmUnread = {}; state.dmWith = null; state.dmMsgs = [];
-    if (state.dmUnsub) { try { state.dmUnsub(); } catch (e) { } state.dmUnsub = null; }
-    if (state.dmMsgUnsub) { try { state.dmMsgUnsub(); } catch (e) { } state.dmMsgUnsub = null; }
     if (state.penUnsub) { try { state.penUnsub(); } catch (e) { } state.penUnsub = null; }
     state.penalties = []; state.penBuilt = false; state.penDraft = null;
     state.notifs = []; state.notifUnread = 0;
     if (state.notifUnsub) { try { state.notifUnsub(); } catch (e) { } state.notifUnsub = null; }
-    if (state.chatUnsub) { try { state.chatUnsub(); } catch (e) { } state.chatUnsub = null; }
-    var cv = $('#view-chat'); if (cv) cv.innerHTML = '';
     if ($('#passPanel')) { $('#passPanel').hidden = true; }
     if ($('#loginPanel')) { $('#loginPanel').hidden = false; }
     gateMsg('');
@@ -7566,22 +7068,32 @@
   }
 
   var staffLive = false, staffAppliedVer = null;
-  function staffStampGet() { try { return localStorage.getItem('wd.staffVer') || ''; } catch (e) { return ''; } }
-  function staffStampSet(v) { try { localStorage.setItem('wd.staffVer', String(v || '')); } catch (e) { } }
-  function staffAtGet() { try { return parseInt(localStorage.getItem('wd.staffAt') || '0', 10) || 0; } catch (e) { return 0; } }
-  function staffAtSet() { try { localStorage.setItem('wd.staffAt', String(Date.now())); } catch (e) { } }
+  function staffStampGet() { try { return localStorage.getItem('wd.staffVer2') || ''; } catch (e) { return ''; } }
+  function staffStampSet(v) { try { localStorage.setItem('wd.staffVer2', String(v || '')); } catch (e) { } }
+  function staffAtGet() { try { return parseInt(localStorage.getItem('wd.staffAt2') || '0', 10) || 0; } catch (e) { return 0; } }
+  function staffAtSet() { try { localStorage.setItem('wd.staffAt2', String(Date.now())); } catch (e) { } }
   /* عدد الطاقم في آخر قراءة حيّة كاملة: يُستخدم للتحقق من اكتمال النسخة المحفوظة */
-  function staffCountGet() { try { return parseInt(localStorage.getItem('wd.staffCount') || '0', 10) || 0; } catch (e) { return 0; } }
-  function staffCountSet(n) { try { localStorage.setItem('wd.staffCount', String(n || 0)); } catch (e) { } }
+  function staffCountGet() { try { return parseInt(localStorage.getItem('wd.staffCount2') || '0', 10) || 0; } catch (e) { return 0; } }
+  function staffCountSet(n) { try { localStorage.setItem('wd.staffCount2', String(n || 0)); } catch (e) { } }
   function staffLiveStart() {
     if (staffLive) return;
     staffLive = true;
     db.collection(STAFF).onSnapshot(function (snap) {
       applyStaffSnap(snap);
-      staffCountSet(snap && snap.size ? snap.size : 0);
-      var ver = state.staffVer ? String(state.staffVer) : '';
-      if (ver) { staffAppliedVer = ver; staffStampSet(ver); staffAtSet(); }
-    }, function (e) { subFailed(e, 'staff'); });
+      /* لقطة من ذاكرة الجهاز ليست قائمة كاملة: تُعرض ولا تُختم ولا يُتعلَّم منها عدد.
+         سابقاً كان عددها يُحفظ كعدد مرجعي، فصارت الجزئية هي «الصحيحة» وبقيت ٧ أيام. */
+      var complete = !(snap && snap.metadata && snap.metadata.fromCache);
+      if (complete) {
+        staffCountSet(snap && snap.size ? snap.size : 0);
+        var ver = state.staffVer ? String(state.staffVer) : '';
+        if (ver) { staffAppliedVer = ver; staffStampSet(ver); staffAtSet(); }
+      }
+    }, function (e) {
+      /* لا نُبقي staffLive عالقاً: بدونه لا تُعاد المحاولة أبداً */
+      staffLive = false;
+      subFailed(e, 'staff');
+      setTimeout(function () { try { if (!staffLive) ensureStaff(true); } catch (x) { } }, 4000);
+    });
   }
   function ensureStaff(forceLive) {
     var ver = state.staffVer ? String(state.staffVer) : '';
@@ -7593,11 +7105,11 @@
     if (fresh && staffStampGet() === ver) {
       try {
         db.collection(STAFF).get({ source: 'cache' }).then(function (snap) {
-          /* الكاش قد يحمل جزءاً من الطاقم فقط (وثائق قُرئت سابقاً)، فقائمة جزئية
-             تُخفي بقية الأعضاء عن الشاشات كلها. لا نقبلها إلا إذا طابق عددها
-             عدد آخر قائمة حيّة كاملة، وإلا نقرأ من الشبكة. */
+          /* نعرض ما في الكاش فوراً — ولو ناقصاً — بدل شاشة بلا أسماء،
+             ثم نقرأ من الشبكة إلا إذا طابق عدده آخر قائمة حيّة كاملة. */
+          if (snap && snap.size) applyStaffSnap(snap);
           var want = staffCountGet();
-          if (snap && snap.size && want && snap.size === want) { staffAppliedVer = ver; applyStaffSnap(snap); }
+          if (snap && snap.size && want && snap.size === want) { staffAppliedVer = ver; }
           else { staffLiveStart(); }
         }).catch(function () { staffLiveStart(); });
         return;
@@ -7609,6 +7121,73 @@
   function bumpStaffVer() {
     if (state.role !== 'head') return;
     try { db.collection('settings').doc('dept').set({ staffVer: Date.now() }, { merge: true }).catch(function () { }); } catch (e) { }
+  }
+
+  /* ---------- أقفال الأيام: نافذة الشهر + ختم إصدار ----------
+     كانت كل الأقفال تُقرأ في كل فتح: وثيقة لكل يوم من أيام القاعدة، بلا حد.
+     صارت تُقرأ لنافذة الشهر المعروض فقط، وتُحفظ في ذاكرة الجهاز خلف ختم
+     lockVer في settings/dept، فلا قراءة في الفتح العادي. */
+  var locksLive = false, locksAppliedVer = null;
+  function lockVerGet() { try { return localStorage.getItem('wd.lockVer') || ''; } catch (e) { return ''; } }
+  function lockVerSet(v) { try { localStorage.setItem('wd.lockVer', String(v || '')); } catch (e) { } }
+  function locksCacheGet() {
+    try {
+      var raw = localStorage.getItem('wd.locks2');
+      if (!raw) return null;
+      var o = JSON.parse(raw);
+      if (!o || !o.from || !o.to || !o.L) return null;
+      return o;
+    } catch (e) { return null; }
+  }
+  function locksCacheSet(from, to, L, ver) {
+    try { localStorage.setItem('wd.locks2', JSON.stringify({ from: from, to: to, ver: ver, L: L || {} })); } catch (e) { }
+  }
+  function bumpLockVer() {
+    try {
+      state.lockVer = Date.now();
+      db.collection('settings').doc('dept').set({ lockVer: state.lockVer }, { merge: true }).catch(function () { });
+    } catch (e) { }
+  }
+  function locksLiveStart() {
+    if (locksLive) return;
+    locksLive = true;
+    var r = daysRange();
+    db.collection('dayLocks')
+      .where(firebase.firestore.FieldPath.documentId(), '>=', r.from)
+      .where(firebase.firestore.FieldPath.documentId(), '<=', r.to)
+      .onSnapshot(function (snap) {
+        var L = {};
+        snap.forEach(function (doc) { L[doc.id] = doc.data(); });
+        state.locks = L;
+        var complete = !(snap && snap.metadata && snap.metadata.fromCache);
+        if (complete) {
+          var ver = state.lockVer ? String(state.lockVer) : '';
+          locksAppliedVer = ver;
+          locksCacheSet(r.from, r.to, L, ver);
+          if (ver) lockVerSet(ver);
+          backfillLocks();
+        }
+        render();
+      }, function (e) {
+        locksLive = false;
+        if (window.console) console.error(e);
+        setTimeout(function () { try { if (!locksLive) locksLiveStart(); } catch (x) { } }, 8000);
+      });
+  }
+  function ensureLocks(force) {
+    if (locksLive) return;
+    if (force) { locksLiveStart(); return; }
+    var ver = state.lockVer ? String(state.lockVer) : '';
+    var c = locksCacheGet();
+    var r = daysRange();
+    var sameWindow = !!(c && c.from === r.from && c.to === r.to);
+    if (sameWindow) {
+      state.locks = c.L || {};
+      /* القفل التلقائي للماضي يبقى يعمل من النسخة المحفوظة وحدها */
+      if (state.role === 'head') { try { backfillLocks(); } catch (e) { } }
+      if (String(c.ver || '') === ver) { locksAppliedVer = ver; return; }
+    }
+    locksLiveStart();
   }
 
   function subscribeAll() {
@@ -7623,13 +7202,7 @@
        بلا حدّ كان كل جهاز يقرأ كل يوم في القاعدة عند كل فتح. */
     subscribeDays();
 
-    db.collection('dayLocks').onSnapshot(function (snap) {
-      var L = {};
-      snap.forEach(function (doc) { L[doc.id] = doc.data(); });
-      state.locks = L;
-      backfillLocks();
-      render();
-    }, function (e) { if (window.console) console.error(e); });
+    ensureLocks();
 
         subscribeWishes();
 
@@ -7696,8 +7269,6 @@
     loadDeptSettings();
     if (!subscribed) { subscribed = true; subscribeAll(); }
     subscribeWishes();
-    subscribeChat();
-    subscribeDms();
     subscribePenalties();
     subscribeNotifs();
     subscribeAssistMonth();
@@ -7717,9 +7288,6 @@
     state.monthIdx = (D.currentMonthIndex ? D.currentMonthIndex() : 0);
     state.adminDay = null; state.adminQ = ''; state.staffQ = '';
     state.wishTab = 'review'; state.wishOpen = {}; state.wishDraft = null;
-    state.chat = []; state.chatLimit = 30; state.chatTab = 'group'; state.chatMode = null;
-    state.chatBuilt = false; state.chatSeen = 0; state.chatUnread = 0; state.chatTopId = null;
-    state.dms = []; state.dmWith = null; state.dmMsgs = []; state.dmReads = {}; state.dmUnread = {};
     state.notifs = []; state.notifUnread = 0;
     state.penalties = []; state.penBuilt = false; state.penQ = ''; state.penMonth = ''; state.penDraft = null;
     state.swaps = []; state.wishes = []; state.wishArch = {}; state.staff = [];
@@ -7766,7 +7334,9 @@
       if (d.name) { D.setDept(d.name); }
       applyDept();
       state.staffVer = d.staffVer || 0;
+      state.lockVer = d.lockVer || 0;
       ensureStaff();
+      ensureLocks();
     }, function () { });
   }
 
