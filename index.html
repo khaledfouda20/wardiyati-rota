@@ -21,7 +21,7 @@
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap"></noscript>
-<link rel="stylesheet" href="styles.css?v=202">
+<link rel="stylesheet" href="styles.css?v=204">
 </head>
 <body>
 
@@ -168,7 +168,6 @@
   <section class="view" id="view-calendar" aria-label="تقويم الشفتات"></section>
   <section class="view" id="view-dist" aria-label="التوزيعة" hidden></section>
   <section class="view" id="view-wish" aria-label="رغباتي" hidden></section>
-  <section class="view" id="view-chat" aria-label="محادثة القسم" hidden></section>
   <section class="view" id="view-pen" aria-label="الجزاءات" hidden></section>
   <section class="view" id="view-dept" aria-label="توزيع القسم" hidden></section>
   <section class="view" id="view-staff" aria-label="الفريق" hidden></section>
@@ -182,9 +181,6 @@
   </button>
   <button class="tab" type="button" data-tab="dist" aria-label="التوزيعة">
     <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.6" y="5.4" width="16.8" height="14.2" rx="3.2"/><path d="M3.6 9.8h16.8"/><path d="M8.4 3.9v3.1"/><path d="M15.6 3.9v3.1"/></svg></span><span class="tab-lbl">التوزيعة</span>
-  </button>
-  <button class="tab" type="button" data-tab="chat" aria-label="المحادثة">
-    <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15.9 5.4a7.5 7.5 0 1 0 3.4 5.6"/><path d="M17.5 6.6 20.4 3.7"/><path d="M17.9 3.7h2.5v2.5"/></svg></span><span class="tab-lbl">المحادثة</span><span class="tab-badge" id="chatBadge" hidden>0</span>
   </button>
   <button class="tab" type="button" data-tab="account" aria-label="حسابي">
     <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.6" r="3.5"/><path d="M5.4 19.7c0-3.3 3-5.6 6.6-5.6s6.6 2.3 6.6 5.6"/></svg></span><span class="tab-lbl">حسابي</span>
@@ -222,7 +218,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script src="data.js?v=27"></script>
 <script>window.PUSH_APP_ID="";</script>
-  <script src="app.js?v=223"></script>
+  <script src="app.js?v=230"></script>
 <script>
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', function () {
