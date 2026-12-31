@@ -209,7 +209,7 @@
     openSheet(sheetHead('الشفت مكتمل', fmtLong(k) + ' · ' + label) +
       '<div class="full-note">' +
         '<div class="full-note-t">اليوم مكتمل — ' + label + ' <b class="num">' + count + ' من ' + cap + '</b></div>' +
-        '<div class="full-note-s">' + (rows ? 'مفيش إضافة تانية في الشفت ده. دي الأيام اللي لسه فيها مكان:' : 'مفيش إضافة تانية في الشفت ده — زوّد يوم تاني.') + '</div>' +
+        '<div class="full-note-s">' + (rows ? 'مفيش إضافة تانية في الشفت ده. دي الأيام اللي لسه فيها مكان:' : 'مفيش إضافة تانية في الشفت ده — ومفيش أيام باقية في الشهر ده، زوّد يوم في الشهر الجاي.') + '</div>' +
       '</div>' +
       (rows ? '<div class="full-days">' + rows + '</div>' : '') +
       '<button type="button" class="btn btn-primary btn-block" style="margin-top:10px" data-action="full-go-day" data-key="' + nxt + '">افتح ' + fmtShort(nxt) + ' وزوّد فيه</button>' +
