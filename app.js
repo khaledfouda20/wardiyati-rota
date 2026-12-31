@@ -394,6 +394,88 @@
   var DIST_ROOMS = DIST_CASES.filter(function (c) { return /^14\d\d$/.test(c); });
   var SLOT_LIST = DIST_ROOMS.concat(DIST_TASKS);
   function isTaskSlot(s) { return DIST_TASKS.indexOf(s) >= 0; }
+  /* متوسطة تاخد لحد ٣ أشخاص. أي غرفة (1401–1420) ولينك وعلاجات لعضو واحد بس. */
+  var MULTI_SLOT = 'متوسطة';
+  var MULTI_CAP = 3;
+  function isMultiSlot(s) { return s === MULTI_SLOT; }
+  function slotNurses(rec) {
+    rec = rec || {};
+    if (Object.prototype.toString.call(rec.nurses) === '[object Array]') return rec.nurses.filter(Boolean);
+    return rec.nurse ? [rec.nurse] : [];
+  }
+  function slotRecOf(list, cur) {
+    cur = cur || {};
+    var arr = (list || []).filter(Boolean);
+    var out = { nurse: arr.length ? arr[0] : '' };
+    if (arr.length) out.nurses = arr.slice();
+    if (cur.from) out.from = cur.from;
+    if (cur.task) out.task = !!cur.task;
+    return out;
+  }
+  function slotHas(rec, id) { return !!id && slotNurses(rec).indexOf(id) >= 0; }
+
+  /* ---------- الغياب: لحد ٥ أشخاص في اليوم، ويُعرض بالأحمر ---------- */
+  var ABSENT_CAP = 5;
+  function canEditDist(k) { return (state.role === 'head' || state.role === 'supervisor') && k >= todayKey(); }
+  function absentList(k) {
+    if (state.dist && state.distKey === k && state.dist.absent) return state.dist.absent.slice();
+    return [];
+  }
+  function isAbsent(k, id) { return !!id && absentList(k).indexOf(id) >= 0; }
+  function saveAbsent(k, list) {
+    return db.collection('dists').doc(k).set({ absent: list.slice() }, { merge: true }).then(function () {
+      if (state.dist && state.distKey === k) state.dist.absent = list.slice();
+      return list;
+    });
+  }
+  /* تسجيل/إلغاء غياب شخص: غرفته تتفضّى لحد تاني، والحد ٥ في اليوم */
+  function toggleAbsent(k, id) {
+    if (!id) return Promise.resolve();
+    if (!canEditDist(k)) { toast('تسجيل الغياب لإدارة التمريض والإشراف'); return Promise.resolve(); }
+    if (isLocked(k)) { toast('يوم منتهٍ — لا يمكن التعديل فيه'); return Promise.resolve(); }
+    var list = absentList(k);
+    var i = list.indexOf(id);
+    var nm = distNurseName(id).split(' ').slice(0, 2).join(' ');
+    if (i >= 0) {
+      list.splice(i, 1);
+      return saveAbsent(k, list).then(function () {
+        renderDist(); if (state.view === 'home') render();
+        toast('أُلغي تسجيل غياب ' + nm);
+      }).catch(function (e) { if (window.console) console.error(e); toast('تعذّر الحفظ'); });
+    }
+    if (list.length >= ABSENT_CAP) {
+      toast('الغياب مسجّل لـ ' + ABSENT_CAP + ' أشخاص النهاردة — ده الحد الأقصى');
+      return Promise.resolve();
+    }
+    list.push(id);
+    return saveAbsent(k, list).then(function () {
+      /* الغايب مكانه يفضى عشان حد تاني ياخده */
+      return clearDistOf(id, k);
+    }).then(function () {
+      return loadDist();
+    }).then(function () {
+      renderDist(); if (state.view === 'home') render();
+      toast('سُجّل غياب ' + nm + ' — مكانه اتفضّى');
+    }).catch(function (e) { if (window.console) console.error(e); toast('تعذّر الحفظ'); });
+  }
+  function openAbsentSheet(k) {
+    var rows = distRows(k);
+    var list = absentList(k);
+    var editable = canEditDist(k);
+    var body = rows.map(function (r) {
+      var on = list.indexOf(r.id) >= 0;
+      return '<button type="button" class="pick-row' + (on ? ' absent-on' : '') + '"' +
+        (editable ? ' data-action="absent-toggle" data-key="' + esc(k) + '" data-nurse="' + esc(r.id) + '"' : ' disabled') + '>' +
+        '<span class="pick-main"><span class="pick-t">' + esc(distNurseName(r.id)) + '</span>' +
+        '<span class="pick-s">' + esc(r.code) + (on ? ' · غايب — مكانه اتفضّى' : ' · مسجّل على الشفت') + '</span></span>' +
+        (on ? '<span class="an-x absent-x" aria-hidden="true">✕</span>' : '') + '</button>';
+    }).join('');
+    openSheet(sheetHead('غياب اليوم', fmtLong(k) + ' · ' + list.length + ' من ' + ABSENT_CAP) +
+      '<div class="small muted" style="margin-bottom:8px">لحد ' + ABSENT_CAP + ' أشخاص في اليوم. اللي يتسجّل غايب مكانه يفضى عشان حد تاني ياخده، واسمه يظهر أحمر في التوزيعة.</div>' +
+      (list.length >= ABSENT_CAP ? '<div class="an-full-note absent-note" style="margin-bottom:8px">الغياب مكتمل (' + ABSENT_CAP + ' من ' + ABSENT_CAP + ') — شيل حد الأول لو عايز تضيف.</div>' : '') +
+      (body || '<div class="dist-empty">لا يوجد أحد على شفتات هذا اليوم.</div>') +
+      (editable ? '' : '<div class="small muted" style="margin-top:8px">تسجيل الغياب لإدارة التمريض والإشراف.</div>'));
+  }
 
   function distKey() {
     if (!state.distDate) state.distDate = todayKey();
@@ -442,20 +524,33 @@
     state.distKey = k;
     return db.collection('dists').doc(k).get().then(function (d) {
       var data = (d.exists && d.data()) || {};
-      state.dist = { rooms: data.rooms || {}, tasks: data.tasks || {}, carried: false, assist: data.assist || {} };
-      if (!Object.keys(state.dist.rooms).filter(function (r) { return state.dist.rooms[r] && state.dist.rooms[r].nurse; }).length) {
-        /* الترحيل خطوة واحدة بس: من النهاردة لبكرة. أي يوم بعده بيفتح فاضي. */
+      state.dist = { rooms: data.rooms || {}, tasks: data.tasks || {}, absent: (data.absent || []).slice(),
+        carried: false, carriedFrom: data.carryFrom || '', assist: data.assist || {} };
+      /* الترحيل مرة واحدة بس: من النهاردة لبكرة، وأي يوم بعده بيفتح فاضي.
+         لو اليوم اترحّل قبل كده (carryDone) مش بيترحّل تاني حتى لو اتفضّى. */
+      var hasRooms = SLOT_LIST.some(function (sl) { return slotNurses(state.dist.rooms[sl]).length; });
+      if (!hasRooms && !data.carryDone) {
         var tk = todayKey();
         if (k === shiftKey(tk, 1)) {
           return db.collection('dists').doc(tk).get().then(function (pd) {
             var pv = (pd.exists && pd.data()) || {};
-            var filled = Object.keys(pv.rooms || {}).filter(function (x) { return pv.rooms[x] && pv.rooms[x].nurse; });
-            if (filled.length) {
-              state.dist.rooms = pv.rooms;
-              state.dist.carried = true;
-              state.dist.carriedFrom = tk;
-            }
+            var pvRooms = pv.rooms || {};
+            var pvAbsent = (pv.absent || []).slice();
+            var merged = {};
+            SLOT_LIST.forEach(function (sl) {
+              var list = slotNurses(pvRooms[sl]).filter(function (id) { return pvAbsent.indexOf(id) < 0; });
+              if (list.length) merged[sl] = slotRecOf(list, pvRooms[sl]);
+            });
+            if (!Object.keys(merged).length) { renderDist(); return; }
+            state.dist.rooms = merged;
+            state.dist.carried = true;
+            state.dist.carriedFrom = tk;
             renderDist();
+            if (canEditDist(k)) {
+              return db.collection('dists').doc(k).set({
+                rooms: merged, carryFrom: tk, carryDone: true, carriedAt: nowTs()
+              }, { merge: true }).catch(function (e) { if (window.console) console.error(e); });
+            }
           }).catch(function () { renderDist(); });
         }
       }
@@ -636,7 +731,7 @@
     var places = [];
     SLOT_LIST.forEach(function (slot) {
       var rc = rooms[slot] || {};
-      if (rc.nurse === state.me) places.push({ label: slot, task: isTaskSlot(slot) });
+      if (slotHas(rc, state.me)) places.push({ label: slot, task: isTaskSlot(slot) });
     });
     /* المساعدون ومشرفتهم: مكانهم موضعهم في توزيع المساعدين، لا غرفة في توزيع التمريض */
     if (isAssistRole()) {
@@ -667,7 +762,10 @@
           return '<span class="case-pill ' + (p.task ? 'task' : 'room') + '">' + esc(p.label) + '</span>';
         }).join('')
       : '<div class="dist-empty">لم تُحدَّد لك غرفة أو مهمة بعد.</div>';
+    var absentMe = (state.dist && (state.dist.absent || []).indexOf(state.me) >= 0);
     el.innerHTML = '<div class="dist-wrap">' +
+      (absentMe ? '<div class="card absent-banner"><b>أنت مسجّل غايب النهاردة</b>' +
+        '<span>مكانك اتفضّى لحد تاني. لو ده مش صح كلّم الإشراف.</span></div>' : '') +
       '<div class="dist-date">' +
         '<button type="button" class="dist-nav" data-action="dist-prev" aria-label="اليوم السابق">‹</button>' +
         '<div class="dist-date-mid"><div class="dist-date-t">' + fmtLong(k) + '</div>' +
@@ -742,10 +840,10 @@
 
     var strip = SLOT_LIST.map(function (room) {
       var rec = rooms[room] || {};
-      var nid = rec.nurse || '';
-      var short = nid ? distNurseName(nid).split(' ').slice(0, 2).join(' ') : '';
-      return '<span class="room-chip' + (isTaskSlot(room) ? ' task' : '') + (nid ? ' on' : '') + '"' + (canEdit ? ' data-action="room-edit" data-room="' + esc(room) + '"' : '') + '>' +
-        esc(room) + (nid ? ' <small>' + esc(short) + '</small>' : '') + '</span>';
+      var nlist = slotNurses(rec);
+      var short = nlist.map(function (x) { return distNurseName(x).split(' ').slice(0, 2).join(' '); }).join(' · ');
+      return '<span class="room-chip' + (isTaskSlot(room) ? ' task' : '') + (nlist.length ? ' on' : '') + '"' + (canEdit ? ' data-action="room-edit" data-room="' + esc(room) + '"' : '') + '>' +
+        esc(room) + (nlist.length ? ' <small>' + esc(short) + '</small>' : '') + '</span>';
     }).join('');
 
     var rows = distRows(k).map(function (r) {
@@ -753,7 +851,7 @@
       var chips = [], fromName = '';
       SLOT_LIST.forEach(function (slot) {
         var rc = rooms[slot] || {};
-        if (rc.nurse !== r.id) return;
+        if (!slotHas(rc, r.id)) return;
         chips.push('<span class="case-pill ' + (isTaskSlot(slot) ? 'task' : 'room') + (canEdit ? ' tap' : '') + '"' +
           (canEdit ? ' data-action="slot-clear" data-slot="' + esc(slot) + '" role="button" tabindex="0"' : '') + '>' + esc(slot) + '</span>');
         if (!isTaskSlot(slot) && rc.from && !fromName) fromName = rc.from;
@@ -761,8 +859,11 @@
       list.forEach(function (c) { if (SLOT_LIST.indexOf(c) < 0) chips.push('<span class="case-pill task">' + esc(c) + '</span>'); });
       if (fromName) chips.push('<span class="case-pill from">من: ' + esc(fromName) + '</span>');
       var mine = (r.id === state.me);
-      return '<tr' + (mine ? ' class="me"' : '') + '>' +
-        '<td class="c-name">' + esc(distNurseName(r.id)) + (mine ? ' <span class="dist-you">أنت</span>' : '') + '</td>' +
+      var absent = isAbsent(k, r.id);
+      var rowCls = ((mine ? 'me ' : '') + (absent ? 'absent-row' : '')).trim();
+      return '<tr' + (rowCls ? ' class="' + rowCls + '"' : '') + '>' +
+        '<td class="c-name">' + esc(distNurseName(r.id)) + (mine ? ' <span class="dist-you">أنت</span>' : '') +
+          (absent ? ' <span class="absent-tag">غايب</span>' : '') + '</td>' +
         '<td><span class="dist-code c-' + esc(r.code) + '" style="width:30px;height:30px;font-size:11px">' + esc(r.code) + '</span></td>' +
         '<td><div class="c-cases">' + (chips.length ? chips.join('') : '<span class="dist-empty">—</span>') + '</div></td>' +
         (canEdit ? '<td><button type="button" class="dist-edit" data-action="dist-edit" data-key="' + esc(r.id) + '">تعديل</button></td>' : '') +
@@ -776,6 +877,8 @@
         '<div class="dist-date-s">' + (canEdit ? 'الغرف وأعضاء الطاقم' : 'للقراءة فقط') +
         (state.dist && state.dist.carried ? ' · منقولة من اليوم السابق' : '') + '</div></div>' +
         '<button type="button" class="dist-nav" data-action="dist-next" aria-label="اليوم التالي">›</button>' +
+        '<button type="button" class="btn btn-ghost dist-print-btn' + (absentList(k).length ? ' absent-btn' : '') + '" style="grid-column:1/-1;min-height:38px;font-size:12px;margin-top:8px" data-action="absent-open" data-key="' + esc(k) + '">غياب' +
+          (absentList(k).length ? ' · ' + absentList(k).length + ' من ' + ABSENT_CAP : '') + '</button>' +
         '<button type="button" class="btn btn-ghost dist-print-btn" style="grid-column:1/-1;min-height:38px;font-size:12px;margin-top:8px" data-action="dist-print">طباعة التوزيعة</button>' +
         ((state.role === 'head' || state.role === 'supervisor')
           ? '<button type="button" class="btn btn-ghost dist-print-btn" style="grid-column:1/-1;min-height:38px;font-size:12px;margin-top:8px" data-action="open-report">التقرير</button>'
@@ -796,12 +899,13 @@
   function printDist() {
     var k = distKey();
     var rooms = (state.dist && state.dist.rooms) || {};
+    var absPrint = absentList(k);
     var rows = distRows(k).map(function (r) {
       var chips = [];
       SLOT_LIST.forEach(function (slot) {
-        if ((rooms[slot] || {}).nurse === r.id) chips.push(slot);
+        if (slotHas(rooms[slot], r.id)) chips.push(slot);
       });
-      return { name: distNurseName(r.id), code: r.code, chips: chips };
+      return { name: distNurseName(r.id) + (absPrint.indexOf(r.id) >= 0 ? ' (غايب)' : ''), code: r.code, chips: chips };
     });
     var body = rows.map(function (r) {
       return '<tr><td>' + esc(r.name) + '</td><td class="c">' + esc(r.code) + '</td><td>' +
@@ -819,14 +923,15 @@
 
   function openRoomEdit(room) {
     var k = distKey();
+    if (isMultiSlot(room)) { openMultiEdit(room); return; }
     var isTask = isTaskSlot(room);
     var rec = ((state.dist || {}).rooms || {})[room] || {};
     var rows = distRows(k);
     var picker = rows.map(function (r) {
-      var on = rec.nurse === r.id;
+      var on = slotHas(rec, r.id);
       var otherRoom = null;
       var rooms = (state.dist || {}).rooms || {};
-      Object.keys(rooms).forEach(function (rr) { if (rr !== room && rooms[rr] && rooms[rr].nurse === r.id) otherRoom = rr; });
+      Object.keys(rooms).forEach(function (rr) { if (rr !== room && slotHas(rooms[rr], r.id)) otherRoom = rr; });
       var disabled = !!otherRoom;
       return '<button type="button" class="pick-row' + (on ? ' on' : '') + (disabled ? ' dim' : '') + '"' +
         (disabled ? ' disabled' : ' data-action="room-pick" data-room="' + esc(room) + '" data-nurse="' + esc(r.id) + '"') + '>' +
@@ -841,6 +946,54 @@
       '<button type="button" class="btn btn-ghost btn-block" style="margin-bottom:10px" data-action="room-clear" data-room="' + esc(room) + '">إفراغ الغرفة</button>' +
       picker);
   }
+  /* متوسطة: ورقة واحدة تعرض الموجودين (بإزالة لكل واحد) والباقي للإضافة لحد ٣ */
+  function openMultiEdit(room) {
+    var k = distKey();
+    var rooms = (state.dist || {}).rooms || {};
+    var rec = rooms[room] || {};
+    var cur = slotNurses(rec);
+    var full = cur.length >= MULTI_CAP;
+    var rows = distRows(k);
+    var onRows = cur.map(function (id) {
+      return '<button type="button" class="pick-row on" data-action="multi-remove" data-room="' + esc(room) + '" data-nurse="' + esc(id) + '">' +
+        '<span class="pick-main"><span class="pick-t">' + esc(distNurseName(id)) + '</span>' +
+        '<span class="pick-s">' + esc(distCodeOf(id) || '') + ' · إزالة من ' + esc(room) + '</span></span></button>';
+    }).join('');
+    var others = rows.filter(function (r) { return cur.indexOf(r.id) < 0; }).map(function (r) {
+      var otherRoom = null;
+      Object.keys(rooms).forEach(function (rr) { if (rr !== room && slotHas(rooms[rr], r.id)) otherRoom = rr; });
+      var disabled = !!otherRoom || full;
+      return '<button type="button" class="pick-row' + (disabled ? ' dim' : '') + '"' +
+        (disabled ? ' disabled' : ' data-action="multi-add" data-room="' + esc(room) + '" data-nurse="' + esc(r.id) + '"') + '>' +
+        '<span class="pick-main"><span class="pick-t">' + esc(distNurseName(r.id)) + '</span>' +
+        '<span class="pick-s">' + esc(r.code) + (otherRoom ? ' · في ' + esc(otherRoom) : (full ? ' · ' + esc(room) + ' مكتملة' : '')) + '</span></span></button>';
+    }).join('');
+    openSheet(sheetHead(room, fmtLong(k) + ' · ' + cur.length + ' من ' + MULTI_CAP) +
+      '<div class="small muted" style="margin-bottom:8px">' + esc(room) + ' تاخد لحد ' + MULTI_CAP + ' أشخاص. أي غرفة (1401–1420) ولينك وعلاجات لعضو واحد بس.</div>' +
+      (full ? '<div class="an-full-note" style="margin-bottom:8px">' + esc(room) + ' مكتملة (' + cur.length + ' من ' + MULTI_CAP + ') — شيل حد الأول لو عايز تبدّله.</div>' : '') +
+      (onRows || '<div class="dist-empty" style="margin-bottom:8px">لا أحد على ' + esc(room) + ' بعد.</div>') +
+      (others || '') +
+      '<button type="button" class="btn btn-ghost btn-block" style="margin-top:10px" data-action="room-clear" data-room="' + esc(room) + '">إفراغ ' + esc(room) + '</button>');
+  }
+  function removeFromMulti(room, id) {
+    var k = distKey();
+    var ref = db.collection('dists').doc(k);
+    return ref.get().then(function (doc) {
+      var data = doc.exists ? (doc.data() || {}) : {};
+      var rooms = data.rooms || {};
+      var cur = rooms[room] || {};
+      var list = slotNurses(cur).filter(function (x) { return x !== id; });
+      rooms[room] = list.length ? slotRecOf(list, cur) : {};
+      return ref.set({ rooms: rooms }, { merge: true }).then(function () { return rooms; });
+    }).then(function (rooms) {
+      if (!state.dist) state.dist = { rooms: {}, tasks: {} };
+      state.dist.rooms = rooms;
+      state.dist.carried = false;
+      logChange('dist', 'توزيعة ' + k + ' — ' + room + ': إزالة ' + distNurseName(id), { day: k });
+      renderDist();
+      openMultiEdit(room);
+    }).catch(function (e) { if (window.console) console.error(e); toast('تعذّر الحفظ'); });
+  }
   function saveRoom(room, nurseId, fromText) {
     var k = distKey();
     var ref = db.collection('dists').doc(k);
@@ -849,18 +1002,26 @@
     return ref.get().then(function (doc) {
       var data = doc.exists ? (doc.data() || {}) : {};
       var rooms = data.rooms || {};
-      if (!Object.keys(rooms).filter(function (r) { return rooms[r] && rooms[r].nurse; }).length && state.dist && state.dist.carried) {
+      if (!SLOT_LIST.some(function (sl) { return slotNurses(rooms[sl]).length; }) && state.dist && state.dist.carried) {
         rooms = JSON.parse(JSON.stringify(state.dist.rooms || {}));
       }
       var cur = rooms[room] || {};
-      if (cur.nurse && nurseId && cur.nurse !== nurseId && !force) {
-        throw new Error('ROOM_TAKEN');
+      if (isMultiSlot(room)) {
+        var mlist = slotNurses(cur);
+        if (!nurseId) { rooms[room] = {}; }
+        else if (mlist.indexOf(nurseId) >= 0) { /* موجود بالفعل */ }
+        else if (mlist.length >= MULTI_CAP) { throw new Error('SLOT_FULL'); }
+        else { mlist.push(nurseId); rooms[room] = slotRecOf(mlist, cur); }
+      } else {
+        if (cur.nurse && nurseId && cur.nurse !== nurseId && !force) {
+          throw new Error('ROOM_TAKEN');
+        }
+        var rec = { nurse: nurseId || '' };
+        if (!nurseId) { /* clearing also drops the handover name */ }
+        else if (fromText !== undefined && fromText !== null) rec.from = fromText;
+        else if (cur.from) rec.from = cur.from;
+        rooms[room] = rec;
       }
-      var rec = { nurse: nurseId || '' };
-      if (!nurseId) { /* clearing also drops the handover name */ }
-      else if (fromText !== undefined && fromText !== null) rec.from = fromText;
-      else if (cur.from) rec.from = cur.from;
-      rooms[room] = rec;
       return ref.set({ rooms: rooms }, { merge: true }).then(function () { return rooms; });
     }).then(function (rooms) {
       if (!state.dist) state.dist = { rooms: {}, tasks: {} };
@@ -869,8 +1030,10 @@
       logChange('dist', 'توزيعة ' + k + ' — ' + room + ': ' + (nurseId ? distNurseName(nurseId) : 'فارغة'), { day: k });
       try { closeSheet(); } catch (e1) {}
       renderDist();
+      if (isMultiSlot(room) && nurseId) openMultiEdit(room);
     }).catch(function (e) {
-      if (e && e.message === 'ROOM_TAKEN') { toast('مسندة بالفعل لغيرها — غيّرها من صفها'); }
+      if (e && e.message === 'SLOT_FULL') { toast(room + ' مكتملة (' + MULTI_CAP + ' من ' + MULTI_CAP + ') — شيل حد الأول لو عايز تضيف غيره'); }
+      else if (e && e.message === 'ROOM_TAKEN') { toast('مسندة بالفعل لغيرها — غيّرها من صفها'); }
       else { if (window.console) console.error(e); try { closeSheet(); } catch (e2) {} toast(e && e.code === 'permission-denied' ? 'اليوم مقفول — لا يمكن الحفظ فيه' : 'تعذّر الحفظ'); }
     });
   }
@@ -1388,7 +1551,7 @@
     var d = map[k] || {}, out = [];
     var rooms = d.rooms || {};
     Object.keys(rooms).forEach(function (slot) {
-      if (rooms[slot] && rooms[slot].nurse === id) out.push(slot);
+      if (slotHas(rooms[slot], id)) out.push(slot);
     });
     var tasks = d.tasks || {};
     (tasks[id] || []).forEach(function (c) { if (out.indexOf(c) === -1) out.push(c); });
@@ -2985,11 +3148,12 @@
       var payload = null;
       Object.keys(rooms).forEach(function (slot) {
         var rc = rooms[slot] || {};
-        if (rc.nurse === nurseId) {
-          if (!payload) payload = {};
-          if (!payload.rooms) payload.rooms = {};
-          payload.rooms[slot] = { nurse: '', from: '', task: !!rc.task };
-        }
+        var list = slotNurses(rc);
+        if (list.indexOf(nurseId) < 0) return;
+        if (!payload) payload = {};
+        if (!payload.rooms) payload.rooms = {};
+        var rest = list.filter(function (x) { return x !== nurseId; });
+        payload.rooms[slot] = rest.length ? slotRecOf(rest, rc) : { nurse: '', from: '', task: !!rc.task };
       });
       if (tasks[nurseId]) {
         if (!payload) payload = {};
@@ -5694,6 +5858,15 @@
       case 'room-edit': if (state.role === 'asup') break; openRoomEdit(t.getAttribute('data-room') || ''); break;
       case 'room-pick': saveRoom(t.getAttribute('data-room') || '', t.getAttribute('data-nurse') || ''); break;
       case 'room-clear': saveRoom(t.getAttribute('data-room') || '', ''); break;
+      case 'multi-add': saveRoom(t.getAttribute('data-room') || '', t.getAttribute('data-nurse') || ''); break;
+      case 'multi-remove': removeFromMulti(t.getAttribute('data-room') || '', t.getAttribute('data-nurse') || ''); break;
+      case 'absent-open': openAbsentSheet(t.getAttribute('data-key') || distKey()); break;
+      case 'absent-toggle': {
+        var ak = t.getAttribute('data-key') || distKey();
+        var an = t.getAttribute('data-nurse') || '';
+        toggleAbsent(ak, an).then(function () { openAbsentSheet(ak); });
+        break;
+      }
       case 'slot-take': { saveRoom(t.getAttribute('data-slot') || '', t.getAttribute('data-nurse') || '', undefined); break; }
       case 'room-save-from': { var rf = document.getElementById('roomFrom'); saveRoom(t.getAttribute('data-room') || '', (((state.dist||{}).rooms||{})[t.getAttribute('data-room')]||{}).nurse || '', rf ? rf.value.trim() : ''); break; }
       case 'dist-edit': openDistEdit(key); break;

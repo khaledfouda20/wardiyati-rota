@@ -4439,3 +4439,25 @@ html[data-theme="dark"] .full-note-t{color:#eaf1ff}
 html[data-theme="dark"] .full-note-s{color:#c7d2e0}
 .full-days{margin-top:10px}
 .full-days .pick-row{margin-bottom:6px}
+
+/* ---------- الغياب ---------- */
+.absent-row td{background:rgba(220,38,38,.07)}
+.absent-row .c-name{color:#b91c1c;font-weight:800}
+html[data-theme="dark"] .absent-row td{background:rgba(248,113,113,.10)}
+html[data-theme="dark"] .absent-row .c-name{color:#fca5a5}
+.absent-tag{display:inline-block;margin-inline-start:6px;font-size:10px;font-weight:800;color:#fff;background:#dc2626;border-radius:999px;padding:2px 7px;vertical-align:middle}
+.absent-btn{color:#b91c1c !important;border-color:rgba(220,38,38,.35) !important}
+html[data-theme="dark"] .absent-btn{color:#fca5a5 !important;border-color:rgba(248,113,113,.4) !important}
+.absent-note{background:rgba(220,38,38,.08);border-color:rgba(220,38,38,.3);color:#7f1d1d}
+html[data-theme="dark"] .absent-note{background:rgba(248,113,113,.10);border-color:rgba(248,113,113,.3);color:#fecaca}
+.absent-on{background:rgba(220,38,38,.10) !important}
+.absent-on .pick-t{color:#b91c1c}
+html[data-theme="dark"] .absent-on{background:rgba(248,113,113,.12) !important}
+html[data-theme="dark"] .absent-on .pick-t{color:#fca5a5}
+.absent-x{color:#b91c1c;font-weight:800}
+.absent-banner{display:flex;flex-direction:column;gap:4px;padding:12px;margin-bottom:10px;border-radius:16px;background:rgba(220,38,38,.10);border:1px solid rgba(220,38,38,.30)}
+.absent-banner b{color:#b91c1c;font-size:14px}
+.absent-banner span{color:#7f1d1d;font-size:12px;line-height:1.7}
+html[data-theme="dark"] .absent-banner{background:rgba(248,113,113,.10);border-color:rgba(248,113,113,.3)}
+html[data-theme="dark"] .absent-banner b{color:#fca5a5}
+html[data-theme="dark"] .absent-banner span{color:#fecaca}
