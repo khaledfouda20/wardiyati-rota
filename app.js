@@ -558,7 +558,8 @@
         emptySlots.forEach(function (slot) {
           var rec = found.rooms[slot];
           var list = slotNurses(rec).filter(function (id) { return found.absent.indexOf(id) < 0; });
-          if (list.length) merged[slot] = slotRecOf(list, rec);
+          /* بلا «اسم المستلم منه»: ده خاص بليلة اليوم اللي فات */
+          if (list.length) merged[slot] = slotRecOf(list);
         });
         state.dist.rooms = merged;
         state.dist.carried = true;
