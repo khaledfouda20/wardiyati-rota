@@ -565,38 +565,9 @@
     state.distKey = k;
     return db.collection('dists').doc(k).get().then(function (d) {
       var data = (d.exists && d.data()) || {};
+      /* مفيش ترحيل خالص: كل يوم بيفتح على اللي مخزّن فيه بس. */
       state.dist = { rooms: data.rooms || {}, tasks: data.tasks || {}, absent: (data.absent || []).slice(),
-        nightFrom: data.nightFrom || {}, carried: false, carriedFrom: data.carryFrom || '', assist: data.assist || {} };
-      /* الترحيل مرة واحدة بس: من النهاردة لبكرة، وأي يوم بعده بيفتح فاضي.
-         لو اليوم اترحّل قبل كده (carryDone) مش بيترحّل تاني حتى لو اتفضّى. */
-      var hasRooms = SLOT_LIST.some(function (sl) { return slotNurses(state.dist.rooms[sl]).length; });
-      if (!hasRooms && !data.carryDone) {
-        var tk = todayKey();
-        if (k === shiftKey(tk, 1)) {
-          return db.collection('dists').doc(tk).get().then(function (pd) {
-            var pv = (pd.exists && pd.data()) || {};
-            var pvRooms = pv.rooms || {};
-            var pvAbsent = (pv.absent || []).slice();
-            var pvNightFrom = pv.nightFrom || {};
-            var merged = {};
-            SLOT_LIST.forEach(function (sl) {
-              var list = slotNurses(pvRooms[sl]).filter(function (id) { return pvAbsent.indexOf(id) < 0; });
-              if (list.length) merged[sl] = slotRecOf(list, pvRooms[sl]);
-            });
-            if (!Object.keys(merged).length) { renderDist(); return; }
-            state.dist.rooms = merged;
-            state.dist.nightFrom = pvNightFrom;
-            state.dist.carried = true;
-            state.dist.carriedFrom = tk;
-            renderDist();
-            if (canEditDist(k)) {
-              return db.collection('dists').doc(k).set({
-                rooms: merged, nightFrom: pvNightFrom, carryFrom: tk, carryDone: true, carriedAt: nowTs()
-              }, { merge: true }).catch(function (e) { if (window.console) console.error(e); });
-            }
-          }).catch(function () { renderDist(); });
-        }
-      }
+        nightFrom: data.nightFrom || {}, carried: false, carriedFrom: '', assist: data.assist || {} };
       renderDist();
     }).catch(function (e) { if (window.console) console.error(e); renderDist(); });
   }
@@ -931,7 +902,7 @@
         '<button type="button" class="dist-nav" data-action="dist-prev" aria-label="اليوم السابق">‹</button>' +
         '<div class="dist-date-mid"><div class="dist-date-t">' + fmtLong(k) + '</div>' +
         '<div class="dist-date-s">' + (canEdit ? 'الغرف وأعضاء الطاقم' : 'للقراءة فقط') +
-        (state.dist && state.dist.carried ? ' · منقولة من اليوم السابق' : '') + '</div></div>' +
+        '</div></div>' +
         '<button type="button" class="dist-nav" data-action="dist-next" aria-label="اليوم التالي">›</button>' +
         '<button type="button" class="btn btn-ghost dist-print-btn' + (absentList(k).length ? ' absent-btn' : '') + '" style="grid-column:1/-1;min-height:38px;font-size:12px;margin-top:8px" data-action="absent-open" data-key="' + esc(k) + '">غياب' +
           (absentList(k).length ? ' · ' + absentList(k).length + ' من ' + ABSENT_CAP : '') + '</button>' +
