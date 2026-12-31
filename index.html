@@ -21,7 +21,7 @@
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap"></noscript>
-<link rel="stylesheet" href="styles.css?v=204">
+<link rel="stylesheet" href="styles.css?v=205">
 </head>
 <body>
 
@@ -218,7 +218,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script src="data.js?v=27"></script>
 <script>window.PUSH_APP_ID="";</script>
-  <script src="app.js?v=230"></script>
+  <script src="app.js?v=238"></script>
 <script>
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', function () {
@@ -2769,5 +2769,63 @@ html[data-theme="dark"] body .mcol.over .mbar-fill{background:#ef4444!important}
   #printArea .p-table td{padding:4px 6px}
   #printArea .p-foot{margin-top:10px;break-before:avoid}
 }
-</style></body>
+</style><style id="v235-fit">
+/* ===== v235: كل ورقة على مقاس الشاشة، وتنتهي فوق شريط التنقل ===== */
+html[data-theme] body .sheet-root{
+  inset:0 !important;
+  height:100vh;
+  height:100dvh;
+  padding:env(safe-area-inset-top) 0 var(--sheet-inset-bottom,88px) 0 !important;
+  box-sizing:border-box !important;
+}
+html[data-theme] body .sheet{
+  display:flex !important;
+  flex-direction:column !important;
+  max-height:100% !important;
+  height:auto !important;
+  overflow:hidden !important;
+  margin:0 8px 0 !important;
+  padding:8px 14px 0 !important;
+  border-radius:26px !important;
+}
+html[data-theme] body .sheet-grip{flex:0 0 auto;margin:2px auto 8px !important}
+html[data-theme] body .sheet-head{
+  flex:0 0 auto;position:relative;z-index:3;
+  align-items:center !important;
+  margin:0 !important;padding:0 0 10px !important;
+  border-bottom:1px solid var(--glass-line-soft,rgba(255,255,255,.10));
+}
+html[data-theme] body .sheet-head .x-btn{
+  width:40px !important;height:40px !important;flex:0 0 40px !important;
+  font-size:15px !important;line-height:1;
+}
+html[data-theme] body .sheet-body{
+  flex:1 1 auto;min-height:0;
+  overflow-y:auto;overflow-x:hidden;
+  -webkit-overflow-scrolling:touch;
+  overscroll-behavior:contain;
+  padding:10px 0 calc(18px + env(safe-area-inset-bottom));
+}
+/* معاينة الطباعة: الشريط العلوي ثابت والورقة تتحرك تحته */
+html[data-theme] body .report-root{
+  inset:0 !important;height:100vh;height:100dvh;
+  overflow:auto !important;
+  padding:calc(env(safe-area-inset-top) + 10px) 10px calc(16px + env(safe-area-inset-bottom)) !important;
+  box-sizing:border-box;
+  -webkit-overflow-scrolling:touch;
+}
+html[data-theme] body .report-bar{
+  position:sticky !important;top:0 !important;z-index:6 !important;
+  background:rgba(12,20,36,.94) !important;
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+  border:1px solid var(--glass-line,rgba(255,255,255,.17)) !important;
+  border-radius:16px !important;
+  margin-bottom:12px !important;
+}
+html[data-theme="light"] body .report-bar{background:rgba(255,255,255,.95) !important;border-color:rgba(15,23,42,.10) !important}
+</style><style id="v236-fix">
+/* v236: شفت اليوم داخل خلية اليوم الحالي كانت حروفه بيضاء على خلفية بيضاء */
+#view-home .day.today .pill{background:rgba(255,255,255,.95) !important;color:#0f172a !important}
+</style>
+</body>
 </html>

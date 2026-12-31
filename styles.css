@@ -4418,3 +4418,24 @@ html[data-theme] body .an-row.on{background:linear-gradient(105deg,#2f6bff,#1fb9
   border-bottom-color:transparent!important;border-radius:13px!important;box-shadow:0 8px 18px -12px rgba(47,107,255,.8)!important}
 html[data-theme] body .an-row.on .an-code{opacity:.9}
 html[data-theme="dark"] body .an-row.on{background:linear-gradient(105deg,#3b74ff,#1fc3ae)!important;color:#08131f!important}
+
+/* ---------- الشفت المكتمل: شارة «مكتمل»، إغلاق الإضافة، وإشعار «زوّد يوم تاني» ---------- */
+.sb-full{flex:0 0 auto;font-size:10px;font-weight:800;line-height:1;padding:4px 7px;border-radius:999px;
+  background:rgba(15,118,110,.14);color:#0b5f58;border:1px solid rgba(15,118,110,.32);white-space:nowrap}
+html[data-theme="dark"] .sb-full{background:rgba(80,217,201,.16);color:#8ff0e2;border-color:rgba(80,217,201,.34)}
+.shift-block.full{border-color:rgba(15,118,110,.34)}
+html[data-theme="dark"] .shift-block.full{border-color:rgba(80,217,201,.26)}
+.an-row.lock{opacity:.45}
+.an-full-note{grid-column:1/-1;font-size:11.5px;line-height:1.7;padding:9px 11px;border-radius:12px;
+  background:rgba(15,118,110,.09);color:#475569;border:1px dashed rgba(15,118,110,.34)}
+html[data-theme="dark"] .an-full-note{background:rgba(80,217,201,.09);color:#c7d2e0;border-color:rgba(80,217,201,.3)}
+.chip-day .d-tag{font-size:8px;font-weight:800;color:#0b5f58;letter-spacing:-.2px;line-height:1.6}
+html[data-theme="dark"] .chip-day .d-tag{color:#8ff0e2}
+.full-note{padding:12px;border-radius:16px;background:rgba(15,118,110,.09);border:1px solid rgba(15,118,110,.26)}
+html[data-theme="dark"] .full-note{background:rgba(80,217,201,.10);border-color:rgba(80,217,201,.28)}
+.full-note-t{font-size:14px;font-weight:800;color:#0b1220}
+html[data-theme="dark"] .full-note-t{color:#eaf1ff}
+.full-note-s{font-size:12px;line-height:1.8;color:#475569;margin-top:5px}
+html[data-theme="dark"] .full-note-s{color:#c7d2e0}
+.full-days{margin-top:10px}
+.full-days .pick-row{margin-bottom:6px}
