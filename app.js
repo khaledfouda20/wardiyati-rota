@@ -406,12 +406,11 @@
   function slotRecOf(list, cur) {
     cur = cur || {};
     var arr = (list || []).filter(Boolean);
-    var out = { nurse: arr.length ? arr[0] : '' };
-    if (arr.length) out.nurses = arr.slice();
-    if (cur.from) out.from = cur.from;
-    if (cur.task) out.task = !!cur.task;
-    return out;
+    /* كل الحقول تُكتب صريحة: Firestore بيدمج الخرائط المتداخلة في set({merge:true})،
+       فلو سيبنا مفتاح قديم زي nurses هي continent ويرجع الاسم اللي اتشال. */
+    return { nurse: arr.length ? arr[0] : '', nurses: arr.slice(), from: cur.from || '', task: !!cur.task };
   }
+  function emptySlotRec(task) { return { nurse: '', nurses: [], from: '', task: !!task }; }
   function slotHas(rec, id) { return !!id && slotNurses(rec).indexOf(id) >= 0; }
 
   /* ---------- الغياب: لحد ٥ أشخاص في اليوم، ويُعرض بالأحمر ---------- */
@@ -490,7 +489,10 @@
   function saveNightFrom(k, nightId, longId) {
     var cur = {};
     Object.keys((state.dist && state.dist.nightFrom) || {}).forEach(function (x) { cur[x] = state.dist.nightFrom[x]; });
-    if (longId) cur[nightId] = longId; else delete cur[nightId];
+    /* set({merge:true}) بيدمج الخرائط، فالإلغاء لازم FieldValue.delete() مش حذف المفتاح */
+    if (longId) cur[nightId] = longId;
+    else if (cur[nightId]) cur[nightId] = firebase.firestore.FieldValue.delete();
+    else delete cur[nightId];
     return db.collection('dists').doc(k).set({ nightFrom: cur }, { merge: true }).then(function () {
       if (state.dist && state.distKey === k) state.dist.nightFrom = cur;
       logChange('dist', 'توزيعة ' + k + ' — ' + distNurseName(nightId) + ' يستلم من ' + (longId ? distNurseName(longId) : 'لا أحد'), { day: k });
@@ -1042,7 +1044,7 @@
       var rooms = data.rooms || {};
       var cur = rooms[room] || {};
       var list = slotNurses(cur).filter(function (x) { return x !== id; });
-      rooms[room] = list.length ? slotRecOf(list, cur) : {};
+      rooms[room] = list.length ? slotRecOf(list, cur) : emptySlotRec(cur.task);
       return ref.set({ rooms: rooms }, { merge: true }).then(function () { return rooms; });
     }).then(function (rooms) {
       if (!state.dist) state.dist = { rooms: {}, tasks: {} };
@@ -1061,13 +1063,11 @@
     return ref.get().then(function (doc) {
       var data = doc.exists ? (doc.data() || {}) : {};
       var rooms = data.rooms || {};
-      if (!SLOT_LIST.some(function (sl) { return slotNurses(rooms[sl]).length; }) && state.dist && state.dist.carried) {
-        rooms = JSON.parse(JSON.stringify(state.dist.rooms || {}));
-      }
+      /* مفيش رجوع تلقائي لغرف اليوم المترحّل: أي إفراغ بيد المشرف يفضل مفرّغ. */
       var cur = rooms[room] || {};
       if (isMultiSlot(room)) {
         var mlist = slotNurses(cur);
-        if (!nurseId) { rooms[room] = {}; }
+        if (!nurseId) { rooms[room] = emptySlotRec(cur.task); }
         else if (mlist.indexOf(nurseId) >= 0) { /* موجود بالفعل */ }
         else if (mlist.length >= MULTI_CAP) { throw new Error('SLOT_FULL'); }
         else { mlist.push(nurseId); rooms[room] = slotRecOf(mlist, cur); }
@@ -1075,11 +1075,14 @@
         if (cur.nurse && nurseId && cur.nurse !== nurseId && !force) {
           throw new Error('ROOM_TAKEN');
         }
-        var rec = { nurse: nurseId || '' };
-        if (!nurseId) { /* clearing also drops the handover name */ }
-        else if (fromText !== undefined && fromText !== null) rec.from = fromText;
-        else if (cur.from) rec.from = cur.from;
-        rooms[room] = rec;
+        if (!nurseId) {
+          rooms[room] = emptySlotRec(cur.task);   /* الإفراغ يمسح nurses كمان */
+        } else {
+          var rec = { nurse: nurseId, nurses: [nurseId], from: '', task: !!cur.task };
+          if (fromText !== undefined && fromText !== null) rec.from = fromText;
+          else if (cur.from) rec.from = cur.from;
+          rooms[room] = rec;
+        }
       }
       return ref.set({ rooms: rooms }, { merge: true }).then(function () { return rooms; });
     }).then(function (rooms) {
@@ -3212,7 +3215,7 @@
         if (!payload) payload = {};
         if (!payload.rooms) payload.rooms = {};
         var rest = list.filter(function (x) { return x !== nurseId; });
-        payload.rooms[slot] = rest.length ? slotRecOf(rest, rc) : { nurse: '', from: '', task: !!rc.task };
+        payload.rooms[slot] = rest.length ? slotRecOf(rest, rc) : emptySlotRec(rc.task);
       });
       if (tasks[nurseId]) {
         if (!payload) payload = {};
