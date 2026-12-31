@@ -674,27 +674,9 @@
         absent: (data.absent || []).slice(), carried: false, carriedFrom: data.carryFrom || '',
         assist: data.assist || {}
       };
-      /* يوم منتهٍ أو بعيد: يُعرض كما هو محفوظ، بلا نقل ولا موازنة.
-         التوزيع التلقائي لليوم وبكرة بس — الأيام الجاية تتساب للإدارة. */
-      if (k < todayKey() || k > shiftKey(todayKey(), 1)) { renderDist(); return; }
-      /* الأماكن الفاضية (اللي ما أُفرغتش بيد) تاخد من اليوم السابق — نقرأه بس لو فيه فاضي */
-      var wantSrc = SLOT_LIST.some(function (slot) {
-        return !slotNurses(state.dist.rooms[slot]).length && !state.dist.cleared[slot];
-      });
-      var srcP = wantSrc ? lookbackRooms(k, 1) : Promise.resolve(null);
-      return srcP.then(function (src) {
-        var plan = planDist(k, state.dist.rooms, state.dist.cleared, state.dist.absent, src && src.rooms);
-        state.dist.rooms = plan.rooms;
-        state.dist.carried = !!plan.carried;
-        if (plan.carried && src) state.dist.carriedFrom = src.key;
-        renderDist();
-        if (!plan.changed || !canEditDist(k)) return;
-        var patch = { rooms: plan.rooms, carryDone: true, carriedAt: nowTs() };
-        if (state.dist.carriedFrom) patch.carryFrom = state.dist.carriedFrom;
-        return db.collection('dists').doc(k).set(patch, { merge: true }).then(function () {
-          logChange('dist', 'توزيعة ' + k + ' — موازنة تلقائية' + distPlanNote(plan), { day: k });
-        }).catch(function (e) { if (window.console) console.error(e); toast('تعذّر حفظ التوزيعة — جرّب تحديث الصفحة'); });
-      }).catch(function () { renderDist(); });
+      /* التوزيعة تُعرض كما هي محفوظة بالحرف: لا نقل من يوم سابق، ولا موازنة،
+         ولا أي كتابة تلقائية. أي تعديل يبقى بيد إدارة التمريض والإشراف فقط. */
+      renderDist();
     }).catch(function (e) { if (window.console) console.error(e); renderDist(); });
   }
   /* ---------- التوزيعة تتظبط لوحدها ----------
@@ -709,62 +691,8 @@
   }
   function autoDistDone(k) { try { return localStorage.getItem('wd_ad_' + k) === '1'; } catch (e) { return false; } }
   function autoDistSet(k) { try { localStorage.setItem('wd_ad_' + k, '1'); } catch (e) { } }
-  function autoApplyDist(force) {
-    if (state.role !== 'head' && state.role !== 'supervisor') return Promise.resolve();
-    var now = Date.now();
-    if (!force && state.autoDistLast && (now - state.autoDistLast) < 15 * 60000) return Promise.resolve();
-    state.autoDistLast = now;
-    /* النهاردة في أي وقت لو فاضية، وبكرة بعد ١١ بالليل بس */
-    var keys = [todayKey()];
-    if (new Date().getHours() >= AUTO_DIST_HOUR) keys.push(shiftKey(todayKey(), 1));
-    var chain = Promise.resolve();
-    keys.forEach(function (kk) { chain = chain.then(function () { return autoApplyOne(kk); }); });
-    return chain;
-  }
-  function autoApplyOne(k) {
-    if (!k || autoDistDone(k)) return Promise.resolve();
-    if (!distRows(k).length) return Promise.resolve();   /* شفتات اليوم ده لسه متسجلة */
-    var ref = db.collection('dists').doc(k);
-    return ref.get().then(function (d) {
-      var data = (d.exists && d.data()) || {};
-      var rooms = data.rooms || {};
-      var any = SLOT_LIST.some(function (s) { return slotNurses(rooms[s]).length; });
-      if (any) { autoDistSet(k); return; }   /* حد ظبطها — لا نلمس */
-      return lookbackRooms(k, 1).then(function (src) {
-        var plan = planDist(k, rooms, data.cleared || {}, (data.absent || []).slice(), src && src.rooms);
-        if (!plan.changed) return;
-        var patch = { rooms: plan.rooms, carryDone: true, carriedAt: nowTs(), autoCarry: true };
-        if (src && src.key) patch.carryFrom = src.key;
-        return ref.set(patch, { merge: true }).then(function () {
-          autoDistSet(k);
-          logChange('dist', 'توزيعة ' + k + ' — اتظبطت لوحدها' + distPlanNote(plan), { day: k });
-          if (state.dist && state.distKey === k) {
-            state.dist.rooms = plan.rooms;
-            state.dist.carried = !!plan.carried;
-            if (src && src.key) state.dist.carriedFrom = src.key;
-            renderDist();
-          }
-        });
-      });
-    }).catch(function (e) { if (window.console) console.error(e); });
-  }
-  function scheduleAutoDist() {
-    if (!state.autoDistVis) {
-      state.autoDistVis = true;
-      try {
-        document.addEventListener('visibilitychange', function () {
-          if (!document.hidden) { try { autoApplyDist(false); } catch (e) { } }
-        });
-      } catch (e) { }
-    }
-    try { autoApplyDist(true); } catch (e) { }
-    try {
-      var now = new Date();
-      var t = new Date(now.getFullYear(), now.getMonth(), now.getDate(), AUTO_DIST_HOUR, 0, 30, 0);
-      if (t.getTime() <= now.getTime()) return;
-      setTimeout(function () { try { autoApplyDist(true); } catch (e) { } }, t.getTime() - now.getTime());
-    } catch (e) { }
-  }
+  function autoApplyDist(force) { return Promise.resolve(); }
+  function scheduleAutoDist() { }
   function distNurseName(id) {
     if (!id) return '';
     var n = nurseById(id);
