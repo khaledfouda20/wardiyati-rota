@@ -477,6 +477,45 @@
       (editable ? '' : '<div class="small muted" style="margin-top:8px">تسجيل الغياب لإدارة التمريض والإشراف.</div>'));
   }
 
+  /* ---------- النايت: مين بيستلم منه حالات اللونج ---------- */
+  function nightFromOf(k, id) {
+    if (!id) return '';
+    if (state.dist && state.distKey === k && state.dist.nightFrom) return state.dist.nightFrom[id] || '';
+    return '';
+  }
+  function isNightOnlyRow(r) { return !!r && r.code === 'N'; }
+  function longRowsOf(k) {
+    return distRows(k).filter(function (r) { return r.code === 'L' || r.code === '24'; });
+  }
+  function saveNightFrom(k, nightId, longId) {
+    var cur = {};
+    Object.keys((state.dist && state.dist.nightFrom) || {}).forEach(function (x) { cur[x] = state.dist.nightFrom[x]; });
+    if (longId) cur[nightId] = longId; else delete cur[nightId];
+    return db.collection('dists').doc(k).set({ nightFrom: cur }, { merge: true }).then(function () {
+      if (state.dist && state.distKey === k) state.dist.nightFrom = cur;
+      logChange('dist', 'توزيعة ' + k + ' — ' + distNurseName(nightId) + ' يستلم من ' + (longId ? distNurseName(longId) : 'لا أحد'), { day: k });
+      renderDist(); if (state.view === 'home') render();
+      toast(longId ? 'حفظ: ' + distNurseName(nightId).split(' ').slice(0, 2).join(' ') + ' يستلم من ' + distNurseName(longId).split(' ').slice(0, 2).join(' ') : 'اتلغى الاستلام');
+    }).catch(function (e) { if (window.console) console.error(e); toast('تعذّر الحفظ'); });
+  }
+  function openNightFromSheet(k, id) {
+    var longs = longRowsOf(k);
+    var cur = nightFromOf(k, id);
+    var editable = canEditDist(k);
+    var body = longs.map(function (r) {
+      var on = r.id === cur;
+      return '<button type="button" class="pick-row' + (on ? ' on' : '') + '"' +
+        (editable ? ' data-action="nightfrom-set" data-key="' + esc(k) + '" data-nurse="' + esc(id) + '" data-long="' + esc(r.id) + '"' : ' disabled') + '>' +
+        '<span class="pick-main"><span class="pick-t">' + esc(distNurseName(r.id)) + '</span>' +
+        '<span class="pick-s">' + esc(r.code) + (on ? ' · بيستلم منه دلوقتي' : ' · على اللونج') + '</span></span></button>';
+    }).join('');
+    openSheet(sheetHead('يستلم من', distNurseName(id) + ' · ' + fmtLong(k)) +
+      '<div class="small muted" style="margin-bottom:8px">اختار من اللي على اللونج النهاردة — ' + esc(String(distNurseName(id)).split(' ').slice(0, 2).join(' ')) + ' يستلم حالاته لما يمشي من اللونج. النايت مالوش غرف لوحده.</div>' +
+      (body || '<div class="dist-empty" style="margin-bottom:8px">مفيش حد على اللونج في اليوم ده.</div>') +
+      (cur ? '<button type="button" class="btn btn-ghost btn-block" style="margin-top:10px" data-action="nightfrom-set" data-key="' + esc(k) + '" data-nurse="' + esc(id) + '" data-long="">إلغاء الاستلام</button>' : '') +
+      (editable ? '' : '<div class="small muted" style="margin-top:8px">الاختيار لرئيس التمريض والمشرف.</div>'));
+  }
+
   function distKey() {
     if (!state.distDate) state.distDate = todayKey();
     return state.distDate;
@@ -525,7 +564,7 @@
     return db.collection('dists').doc(k).get().then(function (d) {
       var data = (d.exists && d.data()) || {};
       state.dist = { rooms: data.rooms || {}, tasks: data.tasks || {}, absent: (data.absent || []).slice(),
-        carried: false, carriedFrom: data.carryFrom || '', assist: data.assist || {} };
+        nightFrom: data.nightFrom || {}, carried: false, carriedFrom: data.carryFrom || '', assist: data.assist || {} };
       /* الترحيل مرة واحدة بس: من النهاردة لبكرة، وأي يوم بعده بيفتح فاضي.
          لو اليوم اترحّل قبل كده (carryDone) مش بيترحّل تاني حتى لو اتفضّى. */
       var hasRooms = SLOT_LIST.some(function (sl) { return slotNurses(state.dist.rooms[sl]).length; });
@@ -536,6 +575,7 @@
             var pv = (pd.exists && pd.data()) || {};
             var pvRooms = pv.rooms || {};
             var pvAbsent = (pv.absent || []).slice();
+            var pvNightFrom = pv.nightFrom || {};
             var merged = {};
             SLOT_LIST.forEach(function (sl) {
               var list = slotNurses(pvRooms[sl]).filter(function (id) { return pvAbsent.indexOf(id) < 0; });
@@ -543,12 +583,13 @@
             });
             if (!Object.keys(merged).length) { renderDist(); return; }
             state.dist.rooms = merged;
+            state.dist.nightFrom = pvNightFrom;
             state.dist.carried = true;
             state.dist.carriedFrom = tk;
             renderDist();
             if (canEditDist(k)) {
               return db.collection('dists').doc(k).set({
-                rooms: merged, carryFrom: tk, carryDone: true, carriedAt: nowTs()
+                rooms: merged, nightFrom: pvNightFrom, carryFrom: tk, carryDone: true, carriedAt: nowTs()
               }, { merge: true }).catch(function (e) { if (window.console) console.error(e); });
             }
           }).catch(function () { renderDist(); });
@@ -743,6 +784,12 @@
     (tasks[state.me] || []).forEach(function (c) {
       if (SLOT_LIST.indexOf(c) < 0) places.push({ label: c, task: true });
     });
+    /* اللي على النايت: بيشوف بيستلم من مين على اللونج */
+    var myRow = distRows(k).filter(function (r) { return r.id === state.me; })[0];
+    if (isNightOnlyRow(myRow)) {
+      var nfMe = nightFromOf(k, state.me);
+      places.push({ label: 'يستلم من: ' + (nfMe ? distNurseName(nfMe) : 'لسه مش محدَّد'), task: false });
+    }
     var shiftHTML = types.length
       ? types.map(function (t) {
           var pend = pendingCancelFor(k, t);
@@ -858,6 +905,13 @@
       });
       list.forEach(function (c) { if (SLOT_LIST.indexOf(c) < 0) chips.push('<span class="case-pill task">' + esc(c) + '</span>'); });
       if (fromName) chips.push('<span class="case-pill from">من: ' + esc(fromName) + '</span>');
+      var nightOnly = isNightOnlyRow(r);
+      if (nightOnly) {
+        var nfId = nightFromOf(k, r.id);
+        chips.push('<span class="case-pill from' + (canEdit ? ' tap' : '') + '"' +
+          (canEdit ? ' data-action="nightfrom-open" data-key="' + esc(k) + '" data-nurse="' + esc(r.id) + '" role="button" tabindex="0"' : '') + '>' +
+          'يستلم من: ' + (nfId ? esc(distNurseName(nfId)) : 'اختار') + '</span>');
+      }
       var mine = (r.id === state.me);
       var absent = isAbsent(k, r.id);
       var rowCls = ((mine ? 'me ' : '') + (absent ? 'absent-row' : '')).trim();
@@ -866,7 +920,7 @@
           (absent ? ' <span class="absent-tag">غايب</span>' : '') + '</td>' +
         '<td><span class="dist-code c-' + esc(r.code) + '" style="width:30px;height:30px;font-size:11px">' + esc(r.code) + '</span></td>' +
         '<td><div class="c-cases">' + (chips.length ? chips.join('') : '<span class="dist-empty">—</span>') + '</div></td>' +
-        (canEdit ? '<td><button type="button" class="dist-edit" data-action="dist-edit" data-key="' + esc(r.id) + '">تعديل</button></td>' : '') +
+        (canEdit ? '<td>' + (nightOnly ? '' : '<button type="button" class="dist-edit" data-action="dist-edit" data-key="' + esc(r.id) + '">تعديل</button>') + '</td>' : '') +
         '</tr>';
     }).join('');
 
@@ -905,6 +959,10 @@
       SLOT_LIST.forEach(function (slot) {
         if (slotHas(rooms[slot], r.id)) chips.push(slot);
       });
+      if (r.code === 'N') {
+        var nfP = nightFromOf(k, r.id);
+        chips.push('يستلم من: ' + (nfP ? distNurseName(nfP) : '—'));
+      }
       return { name: distNurseName(r.id) + (absPrint.indexOf(r.id) >= 0 ? ' (غايب)' : ''), code: r.code, chips: chips };
     });
     var body = rows.map(function (r) {
@@ -926,7 +984,8 @@
     if (isMultiSlot(room)) { openMultiEdit(room); return; }
     var isTask = isTaskSlot(room);
     var rec = ((state.dist || {}).rooms || {})[room] || {};
-    var rows = distRows(k);
+    /* اللي على النايت مش بياخد غرف: بيستلم حالات حد من اللونج بدل كده */
+    var rows = distRows(k).filter(function (r) { return !isNightOnlyRow(r); });
     var picker = rows.map(function (r) {
       var on = slotHas(rec, r.id);
       var otherRoom = null;
@@ -953,7 +1012,7 @@
     var rec = rooms[room] || {};
     var cur = slotNurses(rec);
     var full = cur.length >= MULTI_CAP;
-    var rows = distRows(k);
+    var rows = distRows(k).filter(function (r) { return !isNightOnlyRow(r); });
     var onRows = cur.map(function (id) {
       return '<button type="button" class="pick-row on" data-action="multi-remove" data-room="' + esc(room) + '" data-nurse="' + esc(id) + '">' +
         '<span class="pick-main"><span class="pick-t">' + esc(distNurseName(id)) + '</span>' +
@@ -5861,6 +5920,14 @@
       case 'multi-add': saveRoom(t.getAttribute('data-room') || '', t.getAttribute('data-nurse') || ''); break;
       case 'multi-remove': removeFromMulti(t.getAttribute('data-room') || '', t.getAttribute('data-nurse') || ''); break;
       case 'absent-open': openAbsentSheet(t.getAttribute('data-key') || distKey()); break;
+      case 'nightfrom-open': openNightFromSheet(t.getAttribute('data-key') || distKey(), t.getAttribute('data-nurse') || ''); break;
+      case 'nightfrom-set': {
+        var nk = t.getAttribute('data-key') || distKey();
+        var nn = t.getAttribute('data-nurse') || '';
+        var nl = t.getAttribute('data-long') || '';
+        saveNightFrom(nk, nn, nl).then(function () { openNightFromSheet(nk, nn); });
+        break;
+      }
       case 'absent-toggle': {
         var ak = t.getAttribute('data-key') || distKey();
         var an = t.getAttribute('data-nurse') || '';
