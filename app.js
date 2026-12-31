@@ -539,11 +539,18 @@
     var roster = distRows(k).map(function (r) { return r.id; });
     var res = { rooms: out, freed: [], carried: [], changed: false };
     if (!roster.length) return res;            /* مفيش شفتات متسجلة = اليوم ما يتلمسش */
-    /* يوم فيه أي توزيعة محفوظة: ما يتلمسش خالص دلوقتي — بنستنى قرار الإدارة */
-    var anyHeld = SLOT_LIST.some(function (slot) { return slotNurses(out[slot]).length; });
-    if (anyHeld) return res;
     function holders() { return distHolders(out); }
-    /* اللي مكمّل من اليوم اللي قبله (يوم واحد بس): غرفته تتنقل معاه لو المكان فاضي */
+    /* ١) اللي مش على شفت اليوم غرفته تتفضى */
+    SLOT_LIST.forEach(function (slot) {
+      var rec = out[slot] || {};
+      var list = slotNurses(rec);
+      if (!list.length) return;
+      var keep = list.filter(function (id) { return roster.indexOf(id) >= 0; });
+      if (keep.length === list.length) return;
+      list.forEach(function (id) { if (keep.indexOf(id) < 0) res.freed.push({ slot: slot, id: id }); });
+      out[slot] = keep.length ? slotRecOf(keep, rec) : {};
+    });
+    /* ٢) اللي مكمّل من اليوم اللي قبله (يوم واحد بس): غرفته تتنقل معاه لو المكان فاضي */
     if (srcRooms) {
       roster.forEach(function (id) {
         if (holders()[id]) return;
@@ -600,21 +607,21 @@
         absent: (data.absent || []).slice(), carried: false, carriedFrom: data.carryFrom || '',
         assist: data.assist || {}
       };
-      /* يوم منتهٍ: يُعرض كما هو محفوظ */
-      if (k < todayKey()) { renderDist(); return; }
-      /* نقرأ اليوم اللي قبله بس، ولو فيه مكان فاضي محتاجين نعرف مين مكمّل */
-      var wantSrc = SLOT_LIST.some(function (slot) {
-        return !slotNurses(state.dist.rooms[slot]).length && !state.dist.cleared[slot];
-      });
-      var srcP = wantSrc ? lookbackRooms(k, 1) : Promise.resolve(null);
-      return srcP.then(function (src) {
+      /* يوم منتهٍ أو يوم لسه ما جاش: يُعرض كما هو محفوظ */
+      if (k !== todayKey()) { renderDist(); return; }
+      /* التنظيف بيحصل مرة واحدة بس في اليوم نفسه. بعد كده اليوم ملك المشرف:
+         اللي هو بيحطه ما يتشالش أبداً، حتى لو مش على شفت اليوم. */
+      if (data.pruneDone || !canEditDist(k)) { renderDist(); return; }
+      if (!distRows(k).length) { renderDist(); return; }   /* الشفتات لسه ما اتسجلتش */
+      return lookbackRooms(k, 1).then(function (src) {
         var plan = pruneDist(k, state.dist.rooms, state.dist.cleared, src && src.rooms);
         state.dist.rooms = plan.rooms;
         state.dist.carried = plan.carried.length > 0;
         renderDist();
-        if (!plan.changed || !canEditDist(k)) return;
-        return db.collection('dists').doc(k).set({ rooms: plan.rooms }, { merge: true }).then(function () {
-          logChange('dist', 'توزيعة ' + k + ' — اللي مش على الشفت غرفته اتفضّت' +
+        return db.collection('dists').doc(k).set({
+          rooms: plan.rooms, pruneDone: true, prunedAt: nowTs()
+        }, { merge: true }).then(function () {
+          logChange('dist', 'توزيعة ' + k + ' — اللي مش مكمّل غرفته اتفضّت' +
             (plan.carried.length ? ' والمكمّل غرفته اتنقلت معاه' : ''), { day: k });
         }).catch(function (e) { if (window.console) console.error(e); toast('تعذّر حفظ التوزيعة'); });
       }).catch(function () { renderDist(); });
