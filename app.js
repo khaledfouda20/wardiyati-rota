@@ -805,6 +805,20 @@
         '</tr>';
     }).join('');
 
+    /* صف «غير مسند»: الغرف التي لا يحملها أحد في هذا اليوم */
+    var emptyRooms = DIST_ROOMS.filter(function (r) { return !slotNurses(rooms[r]).length; });
+    var unassignedRow = rows
+      ? '<tr class="unassigned-row"><td class="c-name">غير مسند</td><td><span class="dist-empty">—</span></td>' +
+        '<td><div class="c-cases">' +
+        (emptyRooms.length
+          ? emptyRooms.map(function (r) {
+              return '<span class="case-pill room' + (canEdit ? ' tap' : '') + '"' +
+                (canEdit ? ' data-action="room-edit" data-room="' + esc(r) + '" role="button" tabindex="0"' : '') + '>' + esc(r) + '</span>';
+            }).join('')
+          : '<span class="dist-empty">كل الغرف مسندة</span>') +
+        '</div></td>' + (canEdit ? '<td></td>' : '') + '</tr>'
+      : '';
+
     var html = '<div class="dist-wrap">' +
       '<div class="dist-date">' +
         '<button type="button" class="dist-nav" data-action="dist-prev" aria-label="اليوم السابق">‹</button>' +
@@ -820,7 +834,7 @@
       '<div class="room-strip">' + strip + '</div>' +
       assistCardHTML(k, canEditAssist()) +
       (rows ? '<table class="dist-table"><thead><tr><th>عضو الطاقم</th><th>الشفت</th><th>الحالات</th>' +
-        (canEdit ? '<th></th>' : '') + '</tr></thead><tbody>' + rows + '</tbody></table>'
+        (canEdit ? '<th></th>' : '') + '</tr></thead><tbody>' + rows + unassignedRow + '</tbody></table>'
         : '<div class="dist-row one"><div class="dist-main" style="width:100%"><div class="dist-empty">لا يوجد توزيع شفتات لهذا اليوم بعد.</div></div></div>') +
       '</div>';
 
@@ -3085,29 +3099,34 @@
       .catch(function (e) { if (window.console) console.error(e); toast('تعذّر سحب الطلب'); });
   }
   /* الموافقة على الإلغاء تحذفها من شفت اليوم ومن توزيعتها، ثم تُسجَّل */
+  /* إزالة شخص من يوم: تُفرَّغ أي غرفة أو مهمة يحملها في توزيعة نفس اليوم.
+     تُستدعى من كل مسار يزيله من شفتات اليوم (إزالة من الشفت، تبديل، اعتماد إلغاء). */
   function clearDistOf(nurseId, dateKey) {
+    if (!nurseId || !dateKey) return Promise.resolve(null);
     var ref = db.collection('dists').doc(dateKey);
     return ref.get().then(function (snap) {
       if (!snap.exists) return null;
       var v = snap.data() || {};
       var rooms = v.rooms || {}, tasks = v.tasks || {};
-      var payload = null;
+      var next = null, touched = false, clearedTasks = false;
       Object.keys(rooms).forEach(function (slot) {
         var rc = rooms[slot] || {};
         if (!slotHas(rc, nurseId)) return;
-        if (!payload) payload = {};
-        if (!payload.rooms) payload.rooms = {};
+        if (!next) next = JSON.parse(JSON.stringify(rooms));
         var rest = slotNurses(rc).filter(function (x) { return x !== nurseId; });
-        payload.rooms[slot] = rest.length ? slotRecOf(rest, rc) : { nurse: '', from: '', task: !!rc.task };
+        next[slot] = rest.length ? slotRecOf(rest, rc) : { nurse: '', from: '', task: !!rc.task };
+        touched = true;
       });
-      if (tasks[nurseId]) {
-        if (!payload) payload = {};
-        payload.tasks = {};
-        payload.tasks[nurseId] = [];
-      }
-      if (!payload) return null;
-      payload.updatedAt = nowTs();
-      return ref.set(payload, { merge: true });
+      if (tasks[nurseId] && tasks[nurseId].length) { touched = true; clearedTasks = true; }
+      if (!touched) return null;
+      var upd = { updatedAt: nowTs() };
+      if (next) upd.rooms = next;
+      if (clearedTasks) { upd.tasks = {}; upd.tasks[nurseId] = []; }
+      return ref.set(upd, { merge: true }).then(function () {
+        if (next && state.dist && state.distKey === dateKey) { state.dist.rooms = next; }
+        if (next && state.view === 'dist' && state.distKey === dateKey) { try { renderDist(); } catch (e2) { } }
+        return null;
+      });
     }).catch(function (e) { if (window.console) console.error(e); return null; });
   }
   function approveCancel(id) {
@@ -5518,6 +5537,8 @@
     }
 
     state.assignments[k] = next;
+    /* خرج من اليوم كله؟ يخرج من توزيعته أيضاً — لا تبقى غرفة باسمه */
+    if (!added && shiftsOn(k, nurseId).length === 0) clearDistOf(nurseId, k);
     var asHead = (state.role === 'head');
     if (asHead) {
       state.dayStatus[k] = 'draft';
@@ -5594,7 +5615,15 @@
       appliedSwap: s.id, updatedAt: nowTs(), updatedBy: state.uid
     }, { merge: true });
     batch.update(db.collection(SWAPS).doc(s.id), { applied: true, appliedAt: nowTs() });
-    return batch.commit();
+    var goneFrom = nf.day.indexOf(s.requesterId) < 0 && nf.night.indexOf(s.requesterId) < 0;
+    var goneTo = nt.day.indexOf(s.targetId) < 0 && nt.night.indexOf(s.targetId) < 0;
+    return batch.commit().then(function () {
+      /* من غادر يوماً لا تبقى غرفته فيه باسمه */
+      return Promise.all([
+        goneFrom ? clearDistOf(s.requesterId, s.from.dateKey) : null,
+        goneTo ? clearDistOf(s.targetId, s.to.dateKey) : null
+      ]);
+    });
   }
 
   function acceptSwap(id) {

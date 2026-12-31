@@ -4444,3 +4444,10 @@ html[data-theme="dark"] .full-note-s{color:#c7d2e0}
 .room-chip.full{border-color:rgba(15,118,110,.5);box-shadow:0 0 0 1px rgba(15,118,110,.18) inset}
 html[data-theme="dark"] .room-chip.full{border-color:rgba(80,217,201,.45)}
 .room-chip .rc-count{font-size:9px;font-weight:800;opacity:.8;margin-inline-start:4px}
+
+/* ---------- صف «غير مسند» في جدول التوزيعة ---------- */
+.dist-table tr.unassigned-row td{background:rgba(15,118,110,.05)}
+html[data-theme="dark"] .dist-table tr.unassigned-row td{background:rgba(80,217,201,.07)}
+.dist-table tr.unassigned-row .c-name{font-weight:800;color:#475569}
+html[data-theme="dark"] .dist-table tr.unassigned-row .c-name{color:#c7d2e0}
+.dist-table tr.unassigned-row .case-pill.room{cursor:pointer}
