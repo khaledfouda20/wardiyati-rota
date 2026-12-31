@@ -4439,3 +4439,8 @@ html[data-theme="dark"] .full-note-t{color:#eaf1ff}
 html[data-theme="dark"] .full-note-s{color:#c7d2e0}
 .full-days{margin-top:10px}
 .full-days .pick-row{margin-bottom:6px}
+
+/* ---------- متوسطة: لحد ٣ أشخاص ---------- */
+.room-chip.full{border-color:rgba(15,118,110,.5);box-shadow:0 0 0 1px rgba(15,118,110,.18) inset}
+html[data-theme="dark"] .room-chip.full{border-color:rgba(80,217,201,.45)}
+.room-chip .rc-count{font-size:9px;font-weight:800;opacity:.8;margin-inline-start:4px}

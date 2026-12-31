@@ -1,6 +1,6 @@
 /* عامل الخدمة: تثبيت التطبيق + فتحه بدون نت من نسخة محفوظة */
-var V = 'wd-shell-v61';
-var SHELL = ['./', './index.html', './styles.css?v=205', './data.js?v=27', './app.js?v=238',
+var V = 'wd-shell-v62';
+var SHELL = ['./', './index.html', './styles.css?v=206', './data.js?v=27', './app.js?v=239',
   './manifest.webmanifest', './icon-192.png', './icon-512.png',
   './apple-touch-icon-180.png', './favicon-32.png'];
 var EXT = [
