@@ -5721,12 +5721,18 @@
       case 'pick-day':
         state.adminDay = key; renderAdmin(); renderHeader();
         break;
-      case 'full-go-day':
+      case 'full-go-day': {
         closeSheet();
+        var _fmi = monthInfo();
+        if (key.slice(0, 7) !== H.key(_fmi.y, _fmi.m, 1).slice(0, 7)) {
+          toast('الشهر ده خلص — افتح شهر ' + MONTH_NAMES[(+key.slice(5, 7) - 1)] + ' من سهم الشهر فوق، وزوّد فيه');
+          break;
+        }
         state.adminDay = key; state.adminQ = ''; state.adminOpen = 'day';
         renderAdmin(); renderHeader();
         try { var _fds = document.getElementById('dayStrip'); if (_fds) _fds.scrollIntoView({ block: 'nearest' }); } catch (e) { }
         break;
+      }
       case 'assist-day':
         state.adminDay = key; renderAdmin(); renderHeader();
         try { var _ds = document.getElementById('dayStrip'); if (_ds) _ds.scrollIntoView({ block: 'nearest' }); } catch (e) { }
