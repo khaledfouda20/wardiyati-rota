@@ -515,6 +515,148 @@
     var m = String(dt.getUTCMonth() + 1), d = String(dt.getUTCDate());
     return dt.getUTCFullYear() + '-' + (m.length < 2 ? '0' + m : m) + '-' + (d.length < 2 ? '0' + d : d);
   }
+  /* ---------- موازنة التوزيعة ----------
+     القاعدة: مفيش حد يحمل مكانين وفيه حد على الشفت بلا مكان، وكل واحد على الشفت
+     بلا مكان ياخد مكان فاضي، واللي مش على شفت اليوم ما يحملش مكان. */
+  function distHolders(rooms) {
+    var map = {};
+    SLOT_LIST.forEach(function (slot) {
+      slotNurses((rooms || {})[slot]).forEach(function (id) { (map[id] = map[id] || []).push(slot); });
+    });
+    return map;
+  }
+  /* الأماكن اللي تتحسب «غرفة»: الغرف ومتوسطة. لينك وعلاجات مهام تُسند بيد. */
+  function distFillSlots() {
+    return SLOT_LIST.filter(function (slot) { return !isTaskSlot(slot) || isMultiSlot(slot); });
+  }
+  /* التوزيعة بتتغير كل يوم: الترتيب بيدور بحيث كل واحد ياخد غرفة غير اللي كان فيها */
+  function distSeed(k) {
+    var p = String(k).split('-');
+    return (+p[0] || 0) * 372 + (+p[1] || 0) * 31 + (+p[2] || 0);
+  }
+  /* خلط ثابت بالنسبة للتاريخ: نفس اليوم يطلع نفس الترتيب، وكل يوم ترتيب مختلف */
+  function shuffleBySeed(list, seed) {
+    var out = list.slice(), s = (seed || 1) >>> 0;
+    if (!out.length) return out;
+    for (var i = out.length - 1; i > 0; i--) {
+      s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0;
+      var j = s % (i + 1);
+      var t = out[i]; out[i] = out[j]; out[j] = t;
+    }
+    return out;
+  }
+  function planDist(k, rooms, cleared, absent, srcRooms) {
+    var out = JSON.parse(JSON.stringify(rooms || {}));
+    var clr = cleared || {};
+    var abs = (absent || []).slice();
+    var roster = distRows(k).map(function (r) { return r.id; });
+    var res = { rooms: out, moved: [], filled: [], freed: [], changed: false, carried: false, fresh: false };
+    if (!roster.length) return res;
+    function put(slot, list, rec) { out[slot] = list.length ? slotRecOf(list, rec) : {}; }
+    function drop(slot, id) {
+      var rec = out[slot] || {};
+      put(slot, slotNurses(rec).filter(function (x) { return x !== id; }), rec);
+    }
+    function freeIds() {
+      var h = distHolders(out);
+      return roster.filter(function (id) { return !h[id] && abs.indexOf(id) < 0; });
+    }
+
+    /* (أ) يوم لسه فاضي خالص: توزيعة جديدة بالدوران — كل يوم بشكل مختلف */
+    var any = SLOT_LIST.some(function (slot) { return slotNurses(out[slot]).length; });
+    if (!any) {
+      res.fresh = true;
+      var used = {};
+      /* المهام (لينك وعلاجات) تفضل على نفس الشخص لو على شفت اليوم */
+      ['لينك', 'علاجات'].forEach(function (slot) {
+        if (clr[slot]) return;
+        var who = srcRooms ? slotNurses(srcRooms[slot]) : [];
+        for (var i = 0; i < who.length; i++) {
+          var id = who[i];
+          if (roster.indexOf(id) >= 0 && abs.indexOf(id) < 0 && !used[id]) {
+            put(slot, [id]); used[id] = 1;
+            res.filled.push({ slot: slot, to: id, src: true });
+            return;
+          }
+        }
+      });
+      var rest = shuffleBySeed(roster.filter(function (id) { return abs.indexOf(id) < 0 && !used[id]; }), distSeed(k));
+      var p = 0;
+      DIST_ROOMS.concat([MULTI_SLOT]).forEach(function (slot) {
+        if (clr[slot]) return;
+        var cap = isMultiSlot(slot) ? MULTI_CAP : 1;
+        var list = [];
+        while (list.length < cap && p < rest.length) { list.push(rest[p]); p++; }
+        if (list.length) {
+          put(slot, list);
+          list.forEach(function (id) { res.filled.push({ slot: slot, to: id }); });
+        }
+      });
+      res.changed = res.filled.length > 0;
+      res.carried = !!srcRooms;
+      return res;
+    }
+
+    /* (ب) يوم فيه توزيعة بالفعل: إصلاح بلا خلط — ما نغيّرش اللي حد ظبطه */
+    /* ١) اللي مش على شفت اليوم أو غايب ما يحملش مكان.
+       لو الشفتات لسه ناقصة (أقل من ٣) ما نحررش حد — نتجنّب نفرّغ التوزيعة بالغلط. */
+    if (roster.length >= 3) {
+      SLOT_LIST.forEach(function (slot) {
+        slotNurses(out[slot]).forEach(function (id) {
+          if (roster.indexOf(id) < 0 || abs.indexOf(id) >= 0) { drop(slot, id); res.freed.push({ slot: slot, id: id }); }
+        });
+      });
+    }
+    /* ٢) مكان واحد لكل شخص: يفضل الأول (بترتيب الأماكن) ويُفرَّغ الباقي لغيره */
+    var h = distHolders(out);
+    Object.keys(h).forEach(function (id) {
+      h[id].slice(1).forEach(function (slot) { drop(slot, id); res.moved.push({ slot: slot, from: id }); });
+    });
+    /* ٣) الغرف الفاضية تاخد أي حد على الشفت بلا مكان */
+    distFillSlots().forEach(function (slot) {
+      if (clr[slot]) return;
+      var cap = isMultiSlot(slot) ? MULTI_CAP : 1;
+      var rec = out[slot] || {};
+      var list = slotNurses(rec);
+      var grew = false;
+      while (list.length < cap) {
+        var free = freeIds();
+        if (!free.length) break;
+        list.push(free[0]); grew = true;
+        res.filled.push({ slot: slot, to: free[0] });
+      }
+      if (grew) put(slot, list, rec);
+    });
+    res.changed = !!(res.freed.length || res.moved.length || res.filled.length);
+    return res;
+  }
+  function distPlanNote(plan) {
+    var parts = [];
+    function names(list, f) { return list.length > 6 ? (list.length + ' أماكن') : list.map(f).join('، '); }
+    if (plan.moved.length) parts.push('مكان زيادة اتنقل: ' + names(plan.moved, function (m) { return m.slot; }));
+    if (plan.freed.length) parts.push('مكان اتحرر من غير المسجّلين على الشفت: ' + names(plan.freed, function (m) { return m.slot; }));
+    if (plan.filled.length) parts.push('أماكن اتسندت: ' + names(plan.filled, function (m) { return m.slot; }));
+    return parts.length ? ' — ' + parts.join(' · ') : '';
+  }
+  /* أقرب يوم قبله فيه توزيعة (لحد ٧ أيام) */
+  function lookbackRooms(k, maxBack) {
+    var n = maxBack || 7, chain = Promise.resolve(null);
+    for (var i = 1; i <= n; i++) {
+      (function (i) {
+        chain = chain.then(function (found) {
+          if (found) return found;
+          var pk = shiftKey(k, -i);
+          return db.collection('dists').doc(pk).get().then(function (pd) {
+            var pv = (pd.exists && pd.data()) || {};
+            var filled = Object.keys(pv.rooms || {}).filter(function (x) { return slotNurses(pv.rooms[x]).length; });
+            if (filled.length) return { rooms: pv.rooms, absent: (pv.absent || []), key: pk };
+            return null;
+          }).catch(function () { return null; });
+        });
+      })(i);
+    }
+    return chain.catch(function () { return null; });
+  }
   function loadDist() {
     var k = distKey();
     /* لا تتركي الشاشة فارغة أثناء القراءة: بطاقة تاريخ مع سطر تحميل فوراً. */
@@ -532,46 +674,89 @@
         absent: (data.absent || []).slice(), carried: false, carriedFrom: data.carryFrom || '',
         assist: data.assist || {}
       };
-      /* التوزيعة تتنقل من اليوم السابق: كل مكان فاضي (ولم يُفرَّغ بيد) ياخد من أقرب يوم قبله فيه توزيعة.
-         ما هو مسند هنا يفضل زي ما هو، وما أُفرغ بيد لا يُملأ تاني. */
-      var emptySlots = SLOT_LIST.filter(function (slot) {
+      /* يوم منتهٍ أو بعيد: يُعرض كما هو محفوظ، بلا نقل ولا موازنة.
+         التوزيع التلقائي لليوم وبكرة بس — الأيام الجاية تتساب للإدارة. */
+      if (k < todayKey() || k > shiftKey(todayKey(), 1)) { renderDist(); return; }
+      /* الأماكن الفاضية (اللي ما أُفرغتش بيد) تاخد من اليوم السابق — نقرأه بس لو فيه فاضي */
+      var wantSrc = SLOT_LIST.some(function (slot) {
         return !slotNurses(state.dist.rooms[slot]).length && !state.dist.cleared[slot];
       });
-      if (!emptySlots.length || data.carryDone) { renderDist(); return; }
-      var steps = [1, 2, 3, 4, 5, 6, 7];
-      var chain = Promise.resolve(null);
-      steps.forEach(function (i) {
-        chain = chain.then(function (found) {
-          if (found) return found;
-          var pk = shiftKey(k, -i);
-          return db.collection('dists').doc(pk).get().then(function (pd) {
-            var pv = (pd.exists && pd.data()) || {};
-            var filled = Object.keys(pv.rooms || {}).filter(function (x) { return slotNurses(pv.rooms[x]).length; });
-            if (filled.length) return { rooms: pv.rooms, absent: (pv.absent || []), key: pk };
-            return null;
-          }).catch(function () { return null; });
-        });
-      });
-      return chain.then(function (found) {
-        if (!found) { renderDist(); return; }
-        var merged = JSON.parse(JSON.stringify(state.dist.rooms || {}));
-        emptySlots.forEach(function (slot) {
-          var rec = found.rooms[slot];
-          var list = slotNurses(rec).filter(function (id) { return found.absent.indexOf(id) < 0; });
-          /* بلا «اسم المستلم منه»: ده خاص بليلة اليوم اللي فات */
-          if (list.length) merged[slot] = slotRecOf(list);
-        });
-        state.dist.rooms = merged;
-        state.dist.carried = true;
-        state.dist.carriedFrom = found.key;
+      var srcP = wantSrc ? lookbackRooms(k, 7) : Promise.resolve(null);
+      return srcP.then(function (src) {
+        var plan = planDist(k, state.dist.rooms, state.dist.cleared, state.dist.absent, src && src.rooms);
+        state.dist.rooms = plan.rooms;
+        state.dist.carried = !!plan.carried;
+        if (plan.carried && src) state.dist.carriedFrom = src.key;
         renderDist();
-        if (canEditDist(k)) {
-          return db.collection('dists').doc(k).set({
-            rooms: merged, carryFrom: found.key, carryDone: true, carriedAt: nowTs()
-          }, { merge: true }).catch(function (e) { if (window.console) console.error(e); });
-        }
+        if (!plan.changed || !canEditDist(k)) return;
+        var patch = { rooms: plan.rooms, carryDone: true, carriedAt: nowTs() };
+        if (state.dist.carriedFrom) patch.carryFrom = state.dist.carriedFrom;
+        return db.collection('dists').doc(k).set(patch, { merge: true }).then(function () {
+          logChange('dist', 'توزيعة ' + k + ' — موازنة تلقائية' + distPlanNote(plan), { day: k });
+        }).catch(function (e) { if (window.console) console.error(e); });
       }).catch(function () { renderDist(); });
     }).catch(function (e) { if (window.console) console.error(e); renderDist(); });
+  }
+  /* ---------- التوزيعة تتظبط لوحدها بعد ١١ بالليل لو محدش ظبطها ----------
+     بعد ١١ بالليل: توزيعة بكرة (مبنية على شفتات بكرة لو متسجلة)، ومن ١٢ لـ٤ الفجر:
+     توزيعة اليوم لو لسه فاضية. ما نلمسش يوم فيه أي مكان مسند. */
+  var AUTO_DIST_HOUR = 23;
+  function autoDistKey() {
+    var h = new Date().getHours();
+    if (h >= AUTO_DIST_HOUR) return shiftKey(todayKey(), 1);
+    if (h < 4) return todayKey();
+    return '';
+  }
+  function autoDistDone(k) { try { return localStorage.getItem('wd_ad_' + k) === '1'; } catch (e) { return false; } }
+  function autoDistSet(k) { try { localStorage.setItem('wd_ad_' + k, '1'); } catch (e) { } }
+  function autoApplyDist(force) {
+    if (state.role !== 'head' && state.role !== 'supervisor') return Promise.resolve();
+    var now = Date.now();
+    if (!force && state.autoDistLast && (now - state.autoDistLast) < 15 * 60000) return Promise.resolve();
+    state.autoDistLast = now;
+    var k = autoDistKey();
+    if (!k || autoDistDone(k)) return Promise.resolve();
+    if (!distRows(k).length) return Promise.resolve();   /* شفتات اليوم ده لسه متسجلة */
+    var ref = db.collection('dists').doc(k);
+    return ref.get().then(function (d) {
+      var data = (d.exists && d.data()) || {};
+      var rooms = data.rooms || {};
+      var any = SLOT_LIST.some(function (s) { return slotNurses(rooms[s]).length; });
+      if (any) { autoDistSet(k); return; }   /* حد ظبطها — لا نلمس */
+      return lookbackRooms(k, 7).then(function (src) {
+        var plan = planDist(k, rooms, data.cleared || {}, (data.absent || []).slice(), src && src.rooms);
+        if (!plan.changed) return;
+        var patch = { rooms: plan.rooms, carryDone: true, carriedAt: nowTs(), autoCarry: true };
+        if (src && src.key) patch.carryFrom = src.key;
+        return ref.set(patch, { merge: true }).then(function () {
+          autoDistSet(k);
+          logChange('dist', 'توزيعة ' + k + ' — اتظبطت لوحدها بعد ١١ بالليل' + distPlanNote(plan), { day: k });
+          if (state.dist && state.distKey === k) {
+            state.dist.rooms = plan.rooms;
+            state.dist.carried = !!plan.carried;
+            if (src && src.key) state.dist.carriedFrom = src.key;
+            renderDist();
+          }
+        });
+      });
+    }).catch(function (e) { if (window.console) console.error(e); });
+  }
+  function scheduleAutoDist() {
+    if (!state.autoDistVis) {
+      state.autoDistVis = true;
+      try {
+        document.addEventListener('visibilitychange', function () {
+          if (!document.hidden) { try { autoApplyDist(false); } catch (e) { } }
+        });
+      } catch (e) { }
+    }
+    try { autoApplyDist(true); } catch (e) { }
+    try {
+      var now = new Date();
+      var t = new Date(now.getFullYear(), now.getMonth(), now.getDate(), AUTO_DIST_HOUR, 0, 30, 0);
+      if (t.getTime() <= now.getTime()) return;
+      setTimeout(function () { try { autoApplyDist(true); } catch (e) { } }, t.getTime() - now.getTime());
+    } catch (e) { }
   }
   function distNurseName(id) {
     if (!id) return '';
@@ -7519,6 +7704,7 @@
     loadWallet();
     paintCacheStamp();
     render();
+    if (!state.autoDistRan) { state.autoDistRan = true; try { scheduleAutoDist(); } catch (e) { } }
   }
   function subscribeDays(force) {
     var r = daysRange();
