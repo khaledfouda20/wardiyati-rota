@@ -529,116 +529,42 @@
   function distFillSlots() {
     return SLOT_LIST.filter(function (slot) { return !isTaskSlot(slot) || isMultiSlot(slot); });
   }
-  /* التوزيعة بتتغير كل يوم: الترتيب بيدور بحيث كل واحد ياخد غرفة غير اللي كان فيها */
-  function distSeed(k) {
-    var p = String(k).split('-');
-    return (+p[0] || 0) * 372 + (+p[1] || 0) * 31 + (+p[2] || 0);
-  }
-  /* خلط ثابت بالنسبة للتاريخ: نفس اليوم يطلع نفس الترتيب، وكل يوم ترتيب مختلف */
-  function shuffleBySeed(list, seed) {
-    var out = list.slice(), s = (seed || 1) >>> 0;
-    if (!out.length) return out;
-    for (var i = out.length - 1; i > 0; i--) {
-      s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0;
-      var j = s % (i + 1);
-      var t = out[i]; out[i] = out[j]; out[j] = t;
-    }
-    return out;
-  }
-  function planDist(k, rooms, cleared, absent, srcRooms) {
+  /* ---------- التوزيعة يوم بيوم ----------
+     القاعدة: كل يوم المشرف بيوزّع من الأول. الحاجة التلقائية الوحيدة:
+     اللي مكمّل على شفت اليوم غرفته تفضل معاه، واللي مش على شفت اليوم غرفته تتفضى.
+     مفيش ملء لغرف فاضية، مفيش خلط، مفيش ترتيب — والباقي بيسيبه المشرف. */
+  function pruneDist(k, rooms, cleared, srcRooms) {
     var out = JSON.parse(JSON.stringify(rooms || {}));
     var clr = cleared || {};
-    var abs = (absent || []).slice();
     var roster = distRows(k).map(function (r) { return r.id; });
-    var res = { rooms: out, moved: [], filled: [], freed: [], changed: false, carried: false, fresh: false };
-    if (!roster.length) return res;
-    function put(slot, list, rec) { out[slot] = list.length ? slotRecOf(list, rec) : {}; }
-    function drop(slot, id) {
-      var rec = out[slot] || {};
-      put(slot, slotNurses(rec).filter(function (x) { return x !== id; }), rec);
-    }
-    function freeIds() {
-      var h = distHolders(out);
-      return roster.filter(function (id) { return !h[id] && abs.indexOf(id) < 0; });
-    }
-
-    /* (أ) يوم لسه فاضي خالص: توزيعة جديدة بالدوران — كل يوم بشكل مختلف */
-    var any = SLOT_LIST.some(function (slot) { return slotNurses(out[slot]).length; });
-    if (!any) {
-      res.fresh = true;
-      var used = {};
-      /* المهام (لينك وعلاجات) تفضل على نفس الشخص لو على شفت اليوم */
-      ['لينك', 'علاجات'].forEach(function (slot) {
-        if (clr[slot]) return;
-        var who = srcRooms ? slotNurses(srcRooms[slot]) : [];
-        for (var i = 0; i < who.length; i++) {
-          var id = who[i];
-          if (roster.indexOf(id) >= 0 && abs.indexOf(id) < 0 && !used[id]) {
-            put(slot, [id]); used[id] = 1;
-            res.filled.push({ slot: slot, to: id, src: true });
-            return;
-          }
-        }
-      });
-      var rest = shuffleBySeed(roster.filter(function (id) { return abs.indexOf(id) < 0 && !used[id]; }), distSeed(k));
-      var p = 0;
-      DIST_ROOMS.concat([MULTI_SLOT]).forEach(function (slot) {
-        if (clr[slot]) return;
-        var cap = isMultiSlot(slot) ? MULTI_CAP : 1;
-        var list = [];
-        while (list.length < cap && p < rest.length) { list.push(rest[p]); p++; }
-        if (list.length) {
-          put(slot, list);
-          list.forEach(function (id) { res.filled.push({ slot: slot, to: id }); });
-        }
-      });
-      res.changed = res.filled.length > 0;
-      res.carried = !!srcRooms;
-      return res;
-    }
-
-    /* (ب) يوم فيه توزيعة بالفعل: إصلاح بلا خلط — ما نغيّرش اللي حد ظبطه */
-    /* ١) اللي مش على شفت اليوم أو غايب ما يحملش مكان.
-       لو الشفتات لسه ناقصة (أقل من ٣) ما نحررش حد — نتجنّب نفرّغ التوزيعة بالغلط. */
-    if (roster.length >= 3) {
-      SLOT_LIST.forEach(function (slot) {
-        slotNurses(out[slot]).forEach(function (id) {
-          if (roster.indexOf(id) < 0 || abs.indexOf(id) >= 0) { drop(slot, id); res.freed.push({ slot: slot, id: id }); }
+    var res = { rooms: out, freed: [], carried: [], changed: false };
+    if (!roster.length) return res;            /* مفيش شفتات متسجلة = اليوم ما يتلمسش */
+    /* يوم فيه أي توزيعة محفوظة: ما يتلمسش خالص دلوقتي — بنستنى قرار الإدارة */
+    var anyHeld = SLOT_LIST.some(function (slot) { return slotNurses(out[slot]).length; });
+    if (anyHeld) return res;
+    function holders() { return distHolders(out); }
+    /* اللي مكمّل من اليوم اللي قبله (يوم واحد بس): غرفته تتنقل معاه لو المكان فاضي */
+    if (srcRooms) {
+      roster.forEach(function (id) {
+        if (holders()[id]) return;
+        var srcSlot = '';
+        SLOT_LIST.forEach(function (slot) {
+          if (srcSlot) return;
+          if (slotNurses(srcRooms[slot]).indexOf(id) >= 0) srcSlot = slot;
         });
+        if (!srcSlot || clr[srcSlot]) return;
+        var cap = isMultiSlot(srcSlot) ? MULTI_CAP : 1;
+        var list = slotNurses(out[srcSlot]);
+        if (list.length >= cap || list.indexOf(id) >= 0) return;
+        list.push(id);
+        out[srcSlot] = slotRecOf(list);   /* بلا «اسم المستلم منه»: ده خاص بليلة اليوم اللي فات */
+        res.carried.push({ slot: srcSlot, id: id });
       });
     }
-    /* ٢) مكان واحد لكل شخص: يفضل الأول (بترتيب الأماكن) ويُفرَّغ الباقي لغيره */
-    var h = distHolders(out);
-    Object.keys(h).forEach(function (id) {
-      h[id].slice(1).forEach(function (slot) { drop(slot, id); res.moved.push({ slot: slot, from: id }); });
-    });
-    /* ٣) الغرف الفاضية تاخد أي حد على الشفت بلا مكان */
-    distFillSlots().forEach(function (slot) {
-      if (clr[slot]) return;
-      var cap = isMultiSlot(slot) ? MULTI_CAP : 1;
-      var rec = out[slot] || {};
-      var list = slotNurses(rec);
-      var grew = false;
-      while (list.length < cap) {
-        var free = freeIds();
-        if (!free.length) break;
-        list.push(free[0]); grew = true;
-        res.filled.push({ slot: slot, to: free[0] });
-      }
-      if (grew) put(slot, list, rec);
-    });
-    res.changed = !!(res.freed.length || res.moved.length || res.filled.length);
+    res.changed = !!(res.freed.length || res.carried.length);
     return res;
   }
-  function distPlanNote(plan) {
-    var parts = [];
-    function names(list, f) { return list.length > 6 ? (list.length + ' أماكن') : list.map(f).join('، '); }
-    if (plan.moved.length) parts.push('مكان زيادة اتنقل: ' + names(plan.moved, function (m) { return m.slot; }));
-    if (plan.freed.length) parts.push('مكان اتحرر من غير المسجّلين على الشفت: ' + names(plan.freed, function (m) { return m.slot; }));
-    if (plan.filled.length) parts.push('أماكن اتسندت: ' + names(plan.filled, function (m) { return m.slot; }));
-    return parts.length ? ' — ' + parts.join(' · ') : '';
-  }
-  /* أقرب يوم قبله فيه توزيعة (لحد ٧ أيام) */
+  /* اليوم اللي قبله بس */
   function lookbackRooms(k, maxBack) {
     var n = maxBack || 7, chain = Promise.resolve(null);
     for (var i = 1; i <= n; i++) {
@@ -674,9 +600,24 @@
         absent: (data.absent || []).slice(), carried: false, carriedFrom: data.carryFrom || '',
         assist: data.assist || {}
       };
-      /* التوزيعة تُعرض كما هي محفوظة بالحرف: لا نقل من يوم سابق، ولا موازنة،
-         ولا أي كتابة تلقائية. أي تعديل يبقى بيد إدارة التمريض والإشراف فقط. */
-      renderDist();
+      /* يوم منتهٍ: يُعرض كما هو محفوظ */
+      if (k < todayKey()) { renderDist(); return; }
+      /* نقرأ اليوم اللي قبله بس، ولو فيه مكان فاضي محتاجين نعرف مين مكمّل */
+      var wantSrc = SLOT_LIST.some(function (slot) {
+        return !slotNurses(state.dist.rooms[slot]).length && !state.dist.cleared[slot];
+      });
+      var srcP = wantSrc ? lookbackRooms(k, 1) : Promise.resolve(null);
+      return srcP.then(function (src) {
+        var plan = pruneDist(k, state.dist.rooms, state.dist.cleared, src && src.rooms);
+        state.dist.rooms = plan.rooms;
+        state.dist.carried = plan.carried.length > 0;
+        renderDist();
+        if (!plan.changed || !canEditDist(k)) return;
+        return db.collection('dists').doc(k).set({ rooms: plan.rooms }, { merge: true }).then(function () {
+          logChange('dist', 'توزيعة ' + k + ' — اللي مش على الشفت غرفته اتفضّت' +
+            (plan.carried.length ? ' والمكمّل غرفته اتنقلت معاه' : ''), { day: k });
+        }).catch(function (e) { if (window.console) console.error(e); toast('تعذّر حفظ التوزيعة'); });
+      }).catch(function () { renderDist(); });
     }).catch(function (e) { if (window.console) console.error(e); renderDist(); });
   }
   /* ---------- التوزيعة تتظبط لوحدها ----------
