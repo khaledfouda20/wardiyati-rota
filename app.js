@@ -891,15 +891,19 @@
         '<span class="pick-s">' + esc(codeOf[id] || '') + ' · إزالة من متوسطة</span></span>' +
         '<span class="an-x" aria-hidden="true">✕</span></button>';
     }).join('');
-    var addRows = rows.filter(function (r) { return cur.indexOf(r.id) < 0; }).map(function (r) {
+    /* المتاحون أولاً، ثم من هو مسند في مكان آخر (مقفول) */
+    var freeRows = [], lockedRows = [];
+    rows.filter(function (r) { return cur.indexOf(r.id) < 0; }).forEach(function (r) {
       var otherRoom = null;
       Object.keys(rooms).forEach(function (rr) { if (rr !== room && slotHas(rooms[rr], r.id)) otherRoom = rr; });
       var locked = !!otherRoom;
-      return '<button type="button" class="pick-row' + (locked ? ' off' : '') + (full && !locked ? ' dim' : '') + '"' +
+      var html = '<button type="button" class="pick-row' + (locked ? ' off' : '') + (full && !locked ? ' dim' : '') + '"' +
         (locked ? ' disabled' : ' data-action="room-pick" data-room="' + esc(room) + '" data-nurse="' + esc(r.id) + '"') + '>' +
         '<span class="pick-main"><span class="pick-t">' + esc(distNurseName(r.id)) + '</span>' +
         '<span class="pick-s">' + esc(r.code) + (otherRoom ? ' · في ' + esc(otherRoom) : (full ? ' · متوسطة مكتملة' : '')) + '</span></span></button>';
-    }).join('');
+      if (locked) lockedRows.push(html); else freeRows.push(html);
+    });
+    var addRows = freeRows.concat(lockedRows).join('');
     openSheet(sheetHead('متوسطة', fmtLong(k) + ' · ' + cur.length + ' من ' + MULTI_CAP) +
       '<div class="small muted" style="margin-bottom:8px">متوسطة تاخد لحد ' + MULTI_CAP + ' أشخاص. أي غرفة (1401–1420) ولينك وعلاجات لعضو واحد بس.</div>' +
       (full ? '<div class="an-full-note" style="margin-bottom:8px">متوسطة مكتملة (' + cur.length + ' من ' + MULTI_CAP + ') — شيل حد الأول لو عايز تبدّله.</div>' : '') +
