@@ -444,28 +444,20 @@
       var data = (d.exists && d.data()) || {};
       state.dist = { rooms: data.rooms || {}, tasks: data.tasks || {}, carried: false, assist: data.assist || {} };
       if (!Object.keys(state.dist.rooms).filter(function (r) { return state.dist.rooms[r] && state.dist.rooms[r].nurse; }).length) {
-        var steps = [1, 2, 3, 4, 5, 6, 7];
-        var chain = Promise.resolve(null);
-        steps.forEach(function (i) {
-          chain = chain.then(function (found) {
-            if (found) return found;
-            var pk = shiftKey(k, -i);
-            return db.collection('dists').doc(pk).get().then(function (pd) {
-              var pv = (pd.exists && pd.data()) || {};
-              var filled = Object.keys(pv.rooms || {}).filter(function (x) { return pv.rooms[x] && pv.rooms[x].nurse; });
-              if (filled.length) return { rooms: pv.rooms, key: pk };
-              return null;
-            }).catch(function () { return null; });
-          });
-        });
-        return chain.then(function (found) {
-          if (found) {
-            state.dist.rooms = found.rooms;
-            state.dist.carried = true;
-            state.dist.carriedFrom = found.key;
-          }
-          renderDist();
-        }).catch(function () { renderDist(); });
+        /* الترحيل خطوة واحدة بس: من النهاردة لبكرة. أي يوم بعده بيفتح فاضي. */
+        var tk = todayKey();
+        if (k === shiftKey(tk, 1)) {
+          return db.collection('dists').doc(tk).get().then(function (pd) {
+            var pv = (pd.exists && pd.data()) || {};
+            var filled = Object.keys(pv.rooms || {}).filter(function (x) { return pv.rooms[x] && pv.rooms[x].nurse; });
+            if (filled.length) {
+              state.dist.rooms = pv.rooms;
+              state.dist.carried = true;
+              state.dist.carriedFrom = tk;
+            }
+            renderDist();
+          }).catch(function () { renderDist(); });
+        }
       }
       renderDist();
     }).catch(function (e) { if (window.console) console.error(e); renderDist(); });
