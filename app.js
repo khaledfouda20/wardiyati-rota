@@ -681,7 +681,7 @@
       var wantSrc = SLOT_LIST.some(function (slot) {
         return !slotNurses(state.dist.rooms[slot]).length && !state.dist.cleared[slot];
       });
-      var srcP = wantSrc ? lookbackRooms(k, 7) : Promise.resolve(null);
+      var srcP = wantSrc ? lookbackRooms(k, 1) : Promise.resolve(null);
       return srcP.then(function (src) {
         var plan = planDist(k, state.dist.rooms, state.dist.cleared, state.dist.absent, src && src.rooms);
         state.dist.rooms = plan.rooms;
@@ -693,13 +693,13 @@
         if (state.dist.carriedFrom) patch.carryFrom = state.dist.carriedFrom;
         return db.collection('dists').doc(k).set(patch, { merge: true }).then(function () {
           logChange('dist', 'توزيعة ' + k + ' — موازنة تلقائية' + distPlanNote(plan), { day: k });
-        }).catch(function (e) { if (window.console) console.error(e); });
+        }).catch(function (e) { if (window.console) console.error(e); toast('تعذّر حفظ التوزيعة — جرّب تحديث الصفحة'); });
       }).catch(function () { renderDist(); });
     }).catch(function (e) { if (window.console) console.error(e); renderDist(); });
   }
-  /* ---------- التوزيعة تتظبط لوحدها بعد ١١ بالليل لو محدش ظبطها ----------
-     بعد ١١ بالليل: توزيعة بكرة (مبنية على شفتات بكرة لو متسجلة)، ومن ١٢ لـ٤ الفجر:
-     توزيعة اليوم لو لسه فاضية. ما نلمسش يوم فيه أي مكان مسند. */
+  /* ---------- التوزيعة تتظبط لوحدها ----------
+     اليوم لو لسه فاضية: أول ما تدخل إدارة التمريض أو الإشراف على التطبيق.
+     وبكرة بعد ١١ بالليل. ما نلمسش يوم فيه أي مكان مسند، ولا يوم شفتاته لسه مش متسجلة. */
   var AUTO_DIST_HOUR = 23;
   function autoDistKey() {
     var h = new Date().getHours();
@@ -714,7 +714,14 @@
     var now = Date.now();
     if (!force && state.autoDistLast && (now - state.autoDistLast) < 15 * 60000) return Promise.resolve();
     state.autoDistLast = now;
-    var k = autoDistKey();
+    /* النهاردة في أي وقت لو فاضية، وبكرة بعد ١١ بالليل بس */
+    var keys = [todayKey()];
+    if (new Date().getHours() >= AUTO_DIST_HOUR) keys.push(shiftKey(todayKey(), 1));
+    var chain = Promise.resolve();
+    keys.forEach(function (kk) { chain = chain.then(function () { return autoApplyOne(kk); }); });
+    return chain;
+  }
+  function autoApplyOne(k) {
     if (!k || autoDistDone(k)) return Promise.resolve();
     if (!distRows(k).length) return Promise.resolve();   /* شفتات اليوم ده لسه متسجلة */
     var ref = db.collection('dists').doc(k);
@@ -723,14 +730,14 @@
       var rooms = data.rooms || {};
       var any = SLOT_LIST.some(function (s) { return slotNurses(rooms[s]).length; });
       if (any) { autoDistSet(k); return; }   /* حد ظبطها — لا نلمس */
-      return lookbackRooms(k, 7).then(function (src) {
+      return lookbackRooms(k, 1).then(function (src) {
         var plan = planDist(k, rooms, data.cleared || {}, (data.absent || []).slice(), src && src.rooms);
         if (!plan.changed) return;
         var patch = { rooms: plan.rooms, carryDone: true, carriedAt: nowTs(), autoCarry: true };
         if (src && src.key) patch.carryFrom = src.key;
         return ref.set(patch, { merge: true }).then(function () {
           autoDistSet(k);
-          logChange('dist', 'توزيعة ' + k + ' — اتظبطت لوحدها بعد ١١ بالليل' + distPlanNote(plan), { day: k });
+          logChange('dist', 'توزيعة ' + k + ' — اتظبطت لوحدها' + distPlanNote(plan), { day: k });
           if (state.dist && state.distKey === k) {
             state.dist.rooms = plan.rooms;
             state.dist.carried = !!plan.carried;
