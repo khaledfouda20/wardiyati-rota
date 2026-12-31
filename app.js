@@ -779,18 +779,48 @@
         }).join('')
       : '<div class="dist-empty">لم تُحدَّد لك غرفة أو مهمة بعد.</div>';
     var absentMe = (state.dist && (state.dist.absent || []).indexOf(state.me) >= 0);
+
+    /* التوزيعة كاملة للقراءة فقط: كل غرفة وكل مهمة بالاسم، ثم الغياب */
+    var tileHTML = function (slot) {
+      var list = slotNurses(rooms[slot]);
+      var names = list.map(function (id) { return distNurseName(id).split(' ').slice(0, 2).join(' '); }).join('، ');
+      var mine = list.indexOf(state.me) >= 0;
+      return '<div class="ro-tile' + (list.length ? ' on' : '') + (mine ? ' mine' : '') + '">' +
+        '<span class="ro-room num">' + esc(slot) + '</span>' +
+        '<span class="ro-name">' + (names ? esc(names) : 'فاضي') + '</span>' +
+        (list.length > 1 ? '<span class="ro-count num">' + list.length + '</span>' : '') +
+        '</div>';
+    };
+    var absList = absentList(k);
+    var absHTML = absList.length
+      ? absList.map(function (id) {
+          return '<span class="abs-chip">' + esc(distNurseName(id).split(' ').slice(0, 2).join(' ')) + '</span>';
+        }).join('')
+      : '<span class="ro-none">مفيش غياب مسجّل النهاردة</span>';
+    var filledRooms = DIST_ROOMS.filter(function (r) { return slotNurses(rooms[r]).length; }).length;
+
     el.innerHTML = '<div class="dist-wrap">' +
       (absentMe ? '<div class="card absent-banner"><b>أنت مسجّل غايب النهاردة</b>' +
         '<span>مكانك اتفضّى لحد تاني. لو ده مش صح كلّم الإشراف.</span></div>' : '') +
       '<div class="dist-date">' +
         '<button type="button" class="dist-nav" data-action="dist-prev" aria-label="اليوم السابق">‹</button>' +
         '<div class="dist-date-mid"><div class="dist-date-t">' + fmtLong(k) + '</div>' +
-        '<div class="dist-date-s">' + esc((nurseById(state.me) || {}).name || '') + (isAssistRole() ? ' · شفتك وتوزيع المساعدين' : ' · توزيعتك وحدك') + '</div></div>' +
+        '<div class="dist-date-s">' + esc((nurseById(state.me) || {}).name || '') + ' · التوزيعة كاملة</div></div>' +
         '<button type="button" class="dist-nav" data-action="dist-next" aria-label="اليوم التالي">›</button>' +
       '</div>' +
       '<div class="card"><div class="sec-head"><span class="sec-title">شفتك</span></div>' + shiftHTML + '</div>' +
       '<div class="card"><div class="sec-head"><span class="sec-title">مكانك اليوم</span></div>' +
         '<div class="c-cases">' + placeHTML + '</div></div>' +
+      '<div class="card ro-card">' +
+        '<div class="sec-head"><span class="sec-title">توزيعة اليوم</span>' +
+        '<span class="sec-note">للقراءة فقط · <span class="num">' + filledRooms + '</span> من <span class="num">' + DIST_ROOMS.length + '</span> غرفة</span></div>' +
+        '<div class="ro-sub">الغرف</div>' +
+        '<div class="ro-grid">' + DIST_ROOMS.map(tileHTML).join('') + '</div>' +
+        '<div class="ro-sub">المهام</div>' +
+        '<div class="ro-grid ro-grid-tasks">' + DIST_TASKS.map(tileHTML).join('') + '</div>' +
+        '<div class="ro-sub ro-sub-absent">الغياب · <span class="num">' + absList.length + '</span> من <span class="num">' + ABSENT_CAP + '</span></div>' +
+        '<div class="ro-absent">' + absHTML + '</div>' +
+      '</div>' +
       /* الرئيس يرى إسناد المساعدين في كل يوم، لا فقط في الأيام التي فيها مساعدون */
       ((types.length || state.role === 'asup' || state.role === 'assistant' || state.role === 'head') ? assistCardHTML(k, canEditAssist() && k >= todayKey()) : '') +
       '</div>';
