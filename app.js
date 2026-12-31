@@ -395,91 +395,6 @@
   var SLOT_LIST = DIST_ROOMS.concat(DIST_TASKS);
   function isTaskSlot(s) { return DIST_TASKS.indexOf(s) >= 0; }
 
-  /* متوسطة تاخد لحد ٣ أشخاص. كل غرفة (1401–1420) ولينك وعلاجات لعضو واحد فقط. */
-  var MULTI_SLOT = 'متوسطة';
-  var MULTI_CAP = 3;
-  function isMultiSlot(s) { return s === MULTI_SLOT; }
-  /* سجل المكان: { nurses: [..], nurse: الأول } — والقديم { nurse } يُقرأ كما هو */
-  function slotNurses(rec) {
-    rec = rec || {};
-    var arr = (rec.nurses && rec.nurses.length) ? rec.nurses.slice() : [];
-    if (!arr.length && rec.nurse) arr = [rec.nurse];
-    return arr.filter(function (x) { return !!x; });
-  }
-  function slotHas(rec, id) { return !!id && slotNurses(rec).indexOf(id) >= 0; }
-  function slotRecOf(list, prev) {
-    var rec = {};
-    if (prev && prev.from) rec.from = prev.from;
-    if (prev && prev.task) rec.task = true;
-    rec.nurses = list.slice();
-    rec.nurse = list[0] || '';
-    return rec;
-  }
-
-  /* الغياب: لحد ٥ أشخاص في اليوم، ويُعرض بالأحمر */
-  var ABSENT_CAP = 5;
-  function absentList(k) {
-    if (state.dist && state.distKey === k && state.dist.absent) return state.dist.absent.slice();
-    return [];
-  }
-  function isAbsent(k, id) { return !!id && absentList(k).indexOf(id) >= 0; }
-  function canEditDist(k) { return (state.role === 'head' || state.role === 'supervisor') && k >= todayKey(); }
-
-  function saveAbsent(k, list) {
-    return db.collection('dists').doc(k).set({ absent: list.slice() }, { merge: true }).then(function () {
-      if (state.dist && state.distKey === k) state.dist.absent = list.slice();
-      return list;
-    });
-  }
-  /* تسجيل/إلغاء غياب شخص: غرفته تتفضّى لحد تاني، والحد ٥ في اليوم */
-  function toggleAbsent(k, id) {
-    if (!id) return Promise.resolve();
-    if (!canEditDist(k)) { toast('تسجيل الغياب لإدارة التمريض والإشراف'); return Promise.resolve(); }
-    if (isLocked(k)) { toast('يوم منتهٍ — لا يمكن التعديل فيه'); return Promise.resolve(); }
-    var list = absentList(k);
-    var i = list.indexOf(id);
-    var nm = distNurseName(id).split(' ').slice(0, 2).join(' ');
-    if (i >= 0) {
-      list.splice(i, 1);
-      return saveAbsent(k, list).then(function () {
-        renderDist(); if (state.view === 'home') render();
-        toast('أُلغي تسجيل غياب ' + nm);
-      }).catch(function (e) { if (window.console) console.error(e); toast('تعذّر الحفظ'); });
-    }
-    if (list.length >= ABSENT_CAP) {
-      toast('الغياب مسجّل لـ ' + ABSENT_CAP + ' أشخاص النهاردة — ده الحد الأقصى');
-      return Promise.resolve();
-    }
-    list.push(id);
-    return saveAbsent(k, list).then(function () {
-      /* الغايب غرفته تتفضّى عشان حد تاني ياخدها */
-      return clearDistOf(id, k);
-    }).then(function () {
-      return loadDist();
-    }).then(function () {
-      renderDist(); if (state.view === 'home') render();
-      toast('سُجّل غياب ' + nm + ' — مكانه اتفضّى');
-    }).catch(function (e) { if (window.console) console.error(e); toast('تعذّر الحفظ'); });
-  }
-  function openAbsentSheet(k) {
-    var rows = distRows(k);
-    var list = absentList(k);
-    var editable = canEditDist(k);
-    var body = rows.map(function (r) {
-      var on = list.indexOf(r.id) >= 0;
-      return '<button type="button" class="pick-row' + (on ? ' absent-on' : '') + '"' +
-        (editable ? ' data-action="absent-toggle" data-key="' + esc(k) + '" data-nurse="' + esc(r.id) + '"' : ' disabled') + '>' +
-        '<span class="pick-main"><span class="pick-t">' + esc(distNurseName(r.id)) + '</span>' +
-        '<span class="pick-s">' + esc(r.code) + (on ? ' · غايب — مكانه اتفضّى' : ' · مسجّل على الشفت') + '</span></span>' +
-        (on ? '<span class="an-x absent-x" aria-hidden="true">✕</span>' : '') + '</button>';
-    }).join('');
-    openSheet(sheetHead('غياب اليوم', fmtLong(k) + ' · ' + list.length + ' من ' + ABSENT_CAP) +
-      '<div class="small muted" style="margin-bottom:8px">لحد ' + ABSENT_CAP + ' أشخاص في اليوم. اللي يتسجّل غايب غرفته أو مهمته تتفضّى عشان حد تاني ياخدها، واسمه يظهر أحمر في التوزيعة.</div>' +
-      (list.length >= ABSENT_CAP ? '<div class="an-full-note absent-note" style="margin-bottom:8px">الغياب مكتمل (' + ABSENT_CAP + ' من ' + ABSENT_CAP + ') — شيل حد الأول لو عايز تضيف.</div>' : '') +
-      (body || '<div class="dist-empty">لا يوجد أحد على شفتات هذا اليوم.</div>') +
-      (editable ? '' : '<div class="small muted" style="margin-top:8px">تسجيل الغياب لإدارة التمريض والإشراف.</div>'));
-  }
-
   function distKey() {
     if (!state.distDate) state.distDate = todayKey();
     return state.distDate;
@@ -515,81 +430,6 @@
     var m = String(dt.getUTCMonth() + 1), d = String(dt.getUTCDate());
     return dt.getUTCFullYear() + '-' + (m.length < 2 ? '0' + m : m) + '-' + (d.length < 2 ? '0' + d : d);
   }
-  /* ---------- موازنة التوزيعة ----------
-     القاعدة: مفيش حد يحمل مكانين وفيه حد على الشفت بلا مكان، وكل واحد على الشفت
-     بلا مكان ياخد مكان فاضي، واللي مش على شفت اليوم ما يحملش مكان. */
-  function distHolders(rooms) {
-    var map = {};
-    SLOT_LIST.forEach(function (slot) {
-      slotNurses((rooms || {})[slot]).forEach(function (id) { (map[id] = map[id] || []).push(slot); });
-    });
-    return map;
-  }
-  /* الأماكن اللي تتحسب «غرفة»: الغرف ومتوسطة. لينك وعلاجات مهام تُسند بيد. */
-  function distFillSlots() {
-    return SLOT_LIST.filter(function (slot) { return !isTaskSlot(slot) || isMultiSlot(slot); });
-  }
-  /* ---------- التوزيعة يوم بيوم ----------
-     القاعدة: كل يوم المشرف بيوزّع من الأول. الحاجة التلقائية الوحيدة:
-     اللي مكمّل على شفت اليوم غرفته تفضل معاه، واللي مش على شفت اليوم غرفته تتفضى.
-     مفيش ملء لغرف فاضية، مفيش خلط، مفيش ترتيب — والباقي بيسيبه المشرف. */
-  function pruneDist(k, rooms, cleared, srcRooms) {
-    var out = JSON.parse(JSON.stringify(rooms || {}));
-    var clr = cleared || {};
-    var roster = distRows(k).map(function (r) { return r.id; });
-    var res = { rooms: out, freed: [], carried: [], changed: false };
-    if (!roster.length) return res;            /* مفيش شفتات متسجلة = اليوم ما يتلمسش */
-    function holders() { return distHolders(out); }
-    /* ١) اللي مش على شفت اليوم غرفته تتفضى */
-    SLOT_LIST.forEach(function (slot) {
-      var rec = out[slot] || {};
-      var list = slotNurses(rec);
-      if (!list.length) return;
-      var keep = list.filter(function (id) { return roster.indexOf(id) >= 0; });
-      if (keep.length === list.length) return;
-      list.forEach(function (id) { if (keep.indexOf(id) < 0) res.freed.push({ slot: slot, id: id }); });
-      out[slot] = keep.length ? slotRecOf(keep, rec) : {};
-    });
-    /* ٢) اللي مكمّل من اليوم اللي قبله (يوم واحد بس): غرفته تتنقل معاه لو المكان فاضي */
-    if (srcRooms) {
-      roster.forEach(function (id) {
-        if (holders()[id]) return;
-        var srcSlot = '';
-        SLOT_LIST.forEach(function (slot) {
-          if (srcSlot) return;
-          if (slotNurses(srcRooms[slot]).indexOf(id) >= 0) srcSlot = slot;
-        });
-        if (!srcSlot || clr[srcSlot]) return;
-        var cap = isMultiSlot(srcSlot) ? MULTI_CAP : 1;
-        var list = slotNurses(out[srcSlot]);
-        if (list.length >= cap || list.indexOf(id) >= 0) return;
-        list.push(id);
-        out[srcSlot] = slotRecOf(list);   /* بلا «اسم المستلم منه»: ده خاص بليلة اليوم اللي فات */
-        res.carried.push({ slot: srcSlot, id: id });
-      });
-    }
-    res.changed = !!(res.freed.length || res.carried.length);
-    return res;
-  }
-  /* اليوم اللي قبله بس */
-  function lookbackRooms(k, maxBack) {
-    var n = maxBack || 7, chain = Promise.resolve(null);
-    for (var i = 1; i <= n; i++) {
-      (function (i) {
-        chain = chain.then(function (found) {
-          if (found) return found;
-          var pk = shiftKey(k, -i);
-          return db.collection('dists').doc(pk).get().then(function (pd) {
-            var pv = (pd.exists && pd.data()) || {};
-            var filled = Object.keys(pv.rooms || {}).filter(function (x) { return slotNurses(pv.rooms[x]).length; });
-            if (filled.length) return { rooms: pv.rooms, absent: (pv.absent || []), key: pk };
-            return null;
-          }).catch(function () { return null; });
-        });
-      })(i);
-    }
-    return chain.catch(function () { return null; });
-  }
   function loadDist() {
     var k = distKey();
     /* لا تتركي الشاشة فارغة أثناء القراءة: بطاقة تاريخ مع سطر تحميل فوراً. */
@@ -602,45 +442,34 @@
     state.distKey = k;
     return db.collection('dists').doc(k).get().then(function (d) {
       var data = (d.exists && d.data()) || {};
-      state.dist = {
-        rooms: data.rooms || {}, tasks: data.tasks || {}, cleared: data.cleared || {},
-        absent: (data.absent || []).slice(), carried: false, carriedFrom: data.carryFrom || '',
-        assist: data.assist || {}
-      };
-      /* يوم منتهٍ أو يوم لسه ما جاش: يُعرض كما هو محفوظ */
-      if (k !== todayKey()) { renderDist(); return; }
-      /* التنظيف بيحصل مرة واحدة بس في اليوم نفسه. بعد كده اليوم ملك المشرف:
-         اللي هو بيحطه ما يتشالش أبداً، حتى لو مش على شفت اليوم. */
-      if (data.pruneDone || !canEditDist(k)) { renderDist(); return; }
-      if (!distRows(k).length) { renderDist(); return; }   /* الشفتات لسه ما اتسجلتش */
-      return lookbackRooms(k, 1).then(function (src) {
-        var plan = pruneDist(k, state.dist.rooms, state.dist.cleared, src && src.rooms);
-        state.dist.rooms = plan.rooms;
-        state.dist.carried = plan.carried.length > 0;
-        renderDist();
-        return db.collection('dists').doc(k).set({
-          rooms: plan.rooms, pruneDone: true, prunedAt: nowTs()
-        }, { merge: true }).then(function () {
-          logChange('dist', 'توزيعة ' + k + ' — اللي مش مكمّل غرفته اتفضّت' +
-            (plan.carried.length ? ' والمكمّل غرفته اتنقلت معاه' : ''), { day: k });
-        }).catch(function (e) { if (window.console) console.error(e); toast('تعذّر حفظ التوزيعة'); });
-      }).catch(function () { renderDist(); });
+      state.dist = { rooms: data.rooms || {}, tasks: data.tasks || {}, carried: false, assist: data.assist || {} };
+      if (!Object.keys(state.dist.rooms).filter(function (r) { return state.dist.rooms[r] && state.dist.rooms[r].nurse; }).length) {
+        var steps = [1, 2, 3, 4, 5, 6, 7];
+        var chain = Promise.resolve(null);
+        steps.forEach(function (i) {
+          chain = chain.then(function (found) {
+            if (found) return found;
+            var pk = shiftKey(k, -i);
+            return db.collection('dists').doc(pk).get().then(function (pd) {
+              var pv = (pd.exists && pd.data()) || {};
+              var filled = Object.keys(pv.rooms || {}).filter(function (x) { return pv.rooms[x] && pv.rooms[x].nurse; });
+              if (filled.length) return { rooms: pv.rooms, key: pk };
+              return null;
+            }).catch(function () { return null; });
+          });
+        });
+        return chain.then(function (found) {
+          if (found) {
+            state.dist.rooms = found.rooms;
+            state.dist.carried = true;
+            state.dist.carriedFrom = found.key;
+          }
+          renderDist();
+        }).catch(function () { renderDist(); });
+      }
+      renderDist();
     }).catch(function (e) { if (window.console) console.error(e); renderDist(); });
   }
-  /* ---------- التوزيعة تتظبط لوحدها ----------
-     اليوم لو لسه فاضية: أول ما تدخل إدارة التمريض أو الإشراف على التطبيق.
-     وبكرة بعد ١١ بالليل. ما نلمسش يوم فيه أي مكان مسند، ولا يوم شفتاته لسه مش متسجلة. */
-  var AUTO_DIST_HOUR = 23;
-  function autoDistKey() {
-    var h = new Date().getHours();
-    if (h >= AUTO_DIST_HOUR) return shiftKey(todayKey(), 1);
-    if (h < 4) return todayKey();
-    return '';
-  }
-  function autoDistDone(k) { try { return localStorage.getItem('wd_ad_' + k) === '1'; } catch (e) { return false; } }
-  function autoDistSet(k) { try { localStorage.setItem('wd_ad_' + k, '1'); } catch (e) { } }
-  function autoApplyDist(force) { return Promise.resolve(); }
-  function scheduleAutoDist() { }
   function distNurseName(id) {
     if (!id) return '';
     var n = nurseById(id);
@@ -815,7 +644,7 @@
     var places = [];
     SLOT_LIST.forEach(function (slot) {
       var rc = rooms[slot] || {};
-      if (slotHas(rc, state.me)) places.push({ label: slot, task: isTaskSlot(slot) });
+      if (rc.nurse === state.me) places.push({ label: slot, task: isTaskSlot(slot) });
     });
     /* المساعدون ومشرفتهم: مكانهم موضعهم في توزيع المساعدين، لا غرفة في توزيع التمريض */
     if (isAssistRole()) {
@@ -846,49 +675,16 @@
           return '<span class="case-pill ' + (p.task ? 'task' : 'room') + '">' + esc(p.label) + '</span>';
         }).join('')
       : '<div class="dist-empty">لم تُحدَّد لك غرفة أو مهمة بعد.</div>';
-    var absentMe = (state.dist && (state.dist.absent || []).indexOf(state.me) >= 0);
-
-    /* التوزيعة كاملة للقراءة فقط: كل غرفة وكل مهمة بالاسم، ثم الغياب */
-    var tileHTML = function (slot) {
-      var list = slotNurses(rooms[slot]);
-      var names = list.map(function (id) { return distNurseName(id).split(' ').slice(0, 2).join(' '); }).join('، ');
-      var mine = list.indexOf(state.me) >= 0;
-      return '<div class="ro-tile' + (list.length ? ' on' : '') + (mine ? ' mine' : '') + '">' +
-        '<span class="ro-room num">' + esc(slot) + '</span>' +
-        '<span class="ro-name">' + (names ? esc(names) : 'فاضي') + '</span>' +
-        (list.length > 1 ? '<span class="ro-count num">' + list.length + '</span>' : '') +
-        '</div>';
-    };
-    var absList = absentList(k);
-    var absHTML = absList.length
-      ? absList.map(function (id) {
-          return '<span class="abs-chip">' + esc(distNurseName(id).split(' ').slice(0, 2).join(' ')) + '</span>';
-        }).join('')
-      : '<span class="ro-none">مفيش غياب مسجّل النهاردة</span>';
-    var filledRooms = DIST_ROOMS.filter(function (r) { return slotNurses(rooms[r]).length; }).length;
-
     el.innerHTML = '<div class="dist-wrap">' +
-      (absentMe ? '<div class="card absent-banner"><b>أنت مسجّل غايب النهاردة</b>' +
-        '<span>مكانك اتفضّى لحد تاني. لو ده مش صح كلّم الإشراف.</span></div>' : '') +
       '<div class="dist-date">' +
         '<button type="button" class="dist-nav" data-action="dist-prev" aria-label="اليوم السابق">‹</button>' +
         '<div class="dist-date-mid"><div class="dist-date-t">' + fmtLong(k) + '</div>' +
-        '<div class="dist-date-s">' + esc((nurseById(state.me) || {}).name || '') + ' · التوزيعة كاملة</div></div>' +
+        '<div class="dist-date-s">' + esc((nurseById(state.me) || {}).name || '') + (isAssistRole() ? ' · شفتك وتوزيع المساعدين' : ' · توزيعتك وحدك') + '</div></div>' +
         '<button type="button" class="dist-nav" data-action="dist-next" aria-label="اليوم التالي">›</button>' +
       '</div>' +
       '<div class="card"><div class="sec-head"><span class="sec-title">شفتك</span></div>' + shiftHTML + '</div>' +
       '<div class="card"><div class="sec-head"><span class="sec-title">مكانك اليوم</span></div>' +
         '<div class="c-cases">' + placeHTML + '</div></div>' +
-      '<div class="card ro-card">' +
-        '<div class="sec-head"><span class="sec-title">توزيعة اليوم</span>' +
-        '<span class="sec-note">للقراءة فقط · <span class="num">' + filledRooms + '</span> من <span class="num">' + DIST_ROOMS.length + '</span> غرفة</span></div>' +
-        '<div class="ro-sub">الغرف</div>' +
-        '<div class="ro-grid">' + DIST_ROOMS.map(tileHTML).join('') + '</div>' +
-        '<div class="ro-sub">المهام</div>' +
-        '<div class="ro-grid ro-grid-tasks">' + DIST_TASKS.map(tileHTML).join('') + '</div>' +
-        '<div class="ro-sub ro-sub-absent">الغياب · <span class="num">' + absList.length + '</span> من <span class="num">' + ABSENT_CAP + '</span></div>' +
-        '<div class="ro-absent">' + absHTML + '</div>' +
-      '</div>' +
       /* الرئيس يرى إسناد المساعدين في كل يوم، لا فقط في الأيام التي فيها مساعدون */
       ((types.length || state.role === 'asup' || state.role === 'assistant' || state.role === 'head') ? assistCardHTML(k, canEditAssist() && k >= todayKey()) : '') +
       '</div>';
@@ -954,15 +750,10 @@
 
     var strip = SLOT_LIST.map(function (room) {
       var rec = rooms[room] || {};
-      var list = slotNurses(rec);
-      var nid = list[0] || '';
+      var nid = rec.nurse || '';
       var short = nid ? distNurseName(nid).split(' ').slice(0, 2).join(' ') : '';
-      var more = list.length > 1 ? ' +' + (list.length - 1) : '';
-      var multi = isMultiSlot(room);
-      return '<span class="room-chip' + (isTaskSlot(room) ? ' task' : '') + (nid ? ' on' : '') +
-        (multi && list.length >= MULTI_CAP ? ' full' : '') + '"' + (canEdit ? ' data-action="room-edit" data-room="' + esc(room) + '"' : '') + '>' +
-        esc(room) + (nid ? ' <small>' + esc(short) + more + '</small>' : '') +
-        (multi ? ' <small class="rc-count">' + list.length + '/' + MULTI_CAP + '</small>' : '') + '</span>';
+      return '<span class="room-chip' + (isTaskSlot(room) ? ' task' : '') + (nid ? ' on' : '') + '"' + (canEdit ? ' data-action="room-edit" data-room="' + esc(room) + '"' : '') + '>' +
+        esc(room) + (nid ? ' <small>' + esc(short) + '</small>' : '') + '</span>';
     }).join('');
 
     var rows = distRows(k).map(function (r) {
@@ -970,40 +761,21 @@
       var chips = [], fromName = '';
       SLOT_LIST.forEach(function (slot) {
         var rc = rooms[slot] || {};
-        if (!slotHas(rc, r.id)) return;
-        var multiChip = isMultiSlot(slot);
+        if (rc.nurse !== r.id) return;
         chips.push('<span class="case-pill ' + (isTaskSlot(slot) ? 'task' : 'room') + (canEdit ? ' tap' : '') + '"' +
-          (canEdit ? ' data-action="' + (multiChip ? 'slot-unpick' : 'slot-clear') + '" data-slot="' + esc(slot) + '"' +
-            (multiChip ? ' data-nurse="' + esc(r.id) + '"' : '') + ' role="button" tabindex="0"' : '') + '>' + esc(slot) + '</span>');
+          (canEdit ? ' data-action="slot-clear" data-slot="' + esc(slot) + '" role="button" tabindex="0"' : '') + '>' + esc(slot) + '</span>');
         if (!isTaskSlot(slot) && rc.from && !fromName) fromName = rc.from;
       });
       list.forEach(function (c) { if (SLOT_LIST.indexOf(c) < 0) chips.push('<span class="case-pill task">' + esc(c) + '</span>'); });
       if (fromName) chips.push('<span class="case-pill from">من: ' + esc(fromName) + '</span>');
       var mine = (r.id === state.me);
-      var absent = isAbsent(k, r.id);
-      var rowCls = ((mine ? 'me ' : '') + (absent ? 'absent-row' : '')).trim();
-      return '<tr' + (rowCls ? ' class="' + rowCls + '"' : '') + '>' +
-        '<td class="c-name">' + esc(distNurseName(r.id)) + (mine ? ' <span class="dist-you">أنت</span>' : '') +
-          (absent ? ' <span class="absent-tag">غايب</span>' : '') + '</td>' +
+      return '<tr' + (mine ? ' class="me"' : '') + '>' +
+        '<td class="c-name">' + esc(distNurseName(r.id)) + (mine ? ' <span class="dist-you">أنت</span>' : '') + '</td>' +
         '<td><span class="dist-code c-' + esc(r.code) + '" style="width:30px;height:30px;font-size:11px">' + esc(r.code) + '</span></td>' +
         '<td><div class="c-cases">' + (chips.length ? chips.join('') : '<span class="dist-empty">—</span>') + '</div></td>' +
         (canEdit ? '<td><button type="button" class="dist-edit" data-action="dist-edit" data-key="' + esc(r.id) + '">تعديل</button></td>' : '') +
         '</tr>';
     }).join('');
-
-    /* صف «غير مسند»: الغرف التي لا يحملها أحد في هذا اليوم */
-    var emptyRooms = DIST_ROOMS.filter(function (r) { return !slotNurses(rooms[r]).length; });
-    var unassignedRow = rows
-      ? '<tr class="unassigned-row"><td class="c-name">غير مسند</td><td><span class="dist-empty">—</span></td>' +
-        '<td><div class="c-cases">' +
-        (emptyRooms.length
-          ? emptyRooms.map(function (r) {
-              return '<span class="case-pill room' + (canEdit ? ' tap' : '') + '"' +
-                (canEdit ? ' data-action="room-edit" data-room="' + esc(r) + '" role="button" tabindex="0"' : '') + '>' + esc(r) + '</span>';
-            }).join('')
-          : '<span class="dist-empty">كل الغرف مسندة</span>') +
-        '</div></td>' + (canEdit ? '<td></td>' : '') + '</tr>'
-      : '';
 
     var html = '<div class="dist-wrap">' +
       '<div class="dist-date">' +
@@ -1012,8 +784,6 @@
         '<div class="dist-date-s">' + (canEdit ? 'الغرف وأعضاء الطاقم' : 'للقراءة فقط') +
         (state.dist && state.dist.carried ? ' · منقولة من اليوم السابق' : '') + '</div></div>' +
         '<button type="button" class="dist-nav" data-action="dist-next" aria-label="اليوم التالي">›</button>' +
-        '<button type="button" class="btn btn-ghost dist-print-btn' + (absentList(k).length ? ' absent-btn' : '') + '" style="grid-column:1/-1;min-height:38px;font-size:12px;margin-top:8px" data-action="absent-open" data-key="' + esc(k) + '">غياب' +
-          (absentList(k).length ? ' · ' + absentList(k).length + ' من ' + ABSENT_CAP : '') + '</button>' +
         '<button type="button" class="btn btn-ghost dist-print-btn" style="grid-column:1/-1;min-height:38px;font-size:12px;margin-top:8px" data-action="dist-print">طباعة التوزيعة</button>' +
         ((state.role === 'head' || state.role === 'supervisor')
           ? '<button type="button" class="btn btn-ghost dist-print-btn" style="grid-column:1/-1;min-height:38px;font-size:12px;margin-top:8px" data-action="open-report">التقرير</button>'
@@ -1022,7 +792,7 @@
       '<div class="room-strip">' + strip + '</div>' +
       assistCardHTML(k, canEditAssist()) +
       (rows ? '<table class="dist-table"><thead><tr><th>عضو الطاقم</th><th>الشفت</th><th>الحالات</th>' +
-        (canEdit ? '<th></th>' : '') + '</tr></thead><tbody>' + rows + unassignedRow + '</tbody></table>'
+        (canEdit ? '<th></th>' : '') + '</tr></thead><tbody>' + rows + '</tbody></table>'
         : '<div class="dist-row one"><div class="dist-main" style="width:100%"><div class="dist-empty">لا يوجد توزيع شفتات لهذا اليوم بعد.</div></div></div>') +
       '</div>';
 
@@ -1034,13 +804,12 @@
   function printDist() {
     var k = distKey();
     var rooms = (state.dist && state.dist.rooms) || {};
-    var absPrint = absentList(k);
     var rows = distRows(k).map(function (r) {
       var chips = [];
       SLOT_LIST.forEach(function (slot) {
-        if (slotHas(rooms[slot], r.id)) chips.push(slot);
+        if ((rooms[slot] || {}).nurse === r.id) chips.push(slot);
       });
-      return { name: distNurseName(r.id) + (absPrint.indexOf(r.id) >= 0 ? ' (غايب)' : ''), code: r.code, chips: chips };
+      return { name: distNurseName(r.id), code: r.code, chips: chips };
     });
     var body = rows.map(function (r) {
       return '<tr><td>' + esc(r.name) + '</td><td class="c">' + esc(r.code) + '</td><td>' +
@@ -1061,7 +830,6 @@
     var isTask = isTaskSlot(room);
     var rec = ((state.dist || {}).rooms || {})[room] || {};
     var rows = distRows(k);
-    if (isMultiSlot(room)) { openMultiEdit(room, k, rec, rows); return; }
     var picker = rows.map(function (r) {
       var on = rec.nurse === r.id;
       var otherRoom = null;
@@ -1081,69 +849,6 @@
       '<button type="button" class="btn btn-ghost btn-block" style="margin-bottom:10px" data-action="room-clear" data-room="' + esc(room) + '">إفراغ الغرفة</button>' +
       picker);
   }
-  /* متوسطة: ورقة واحدة تعرض الموجودين (بإزالة لكل واحد) والباقي للإضافة لحد ٣ */
-  function openMultiEdit(room, k, rec, rows) {
-    var rooms = (state.dist || {}).rooms || {};
-    var cur = slotNurses(rec);
-    var full = cur.length >= MULTI_CAP;
-    var codeOf = {};
-    rows.forEach(function (r) { codeOf[r.id] = r.code; });
-    var onRows = cur.map(function (id) {
-      return '<button type="button" class="pick-row on" data-action="slot-unpick" data-room="' + esc(room) + '" data-nurse="' + esc(id) + '">' +
-        '<span class="pick-main"><span class="pick-t">' + esc(distNurseName(id)) + '</span>' +
-        '<span class="pick-s">' + esc(codeOf[id] || '') + ' · إزالة من متوسطة</span></span>' +
-        '<span class="an-x" aria-hidden="true">✕</span></button>';
-    }).join('');
-    /* المتاحون أولاً، ثم من هو مسند في مكان آخر (مقفول) */
-    var freeRows = [], lockedRows = [];
-    rows.filter(function (r) { return cur.indexOf(r.id) < 0; }).forEach(function (r) {
-      var otherRoom = null;
-      Object.keys(rooms).forEach(function (rr) { if (rr !== room && slotHas(rooms[rr], r.id)) otherRoom = rr; });
-      var locked = !!otherRoom;
-      var html = '<button type="button" class="pick-row' + (locked ? ' off' : '') + (full && !locked ? ' dim' : '') + '"' +
-        (locked ? ' disabled' : ' data-action="room-pick" data-room="' + esc(room) + '" data-nurse="' + esc(r.id) + '"') + '>' +
-        '<span class="pick-main"><span class="pick-t">' + esc(distNurseName(r.id)) + '</span>' +
-        '<span class="pick-s">' + esc(r.code) + (otherRoom ? ' · في ' + esc(otherRoom) : (full ? ' · متوسطة مكتملة' : '')) + '</span></span></button>';
-      if (locked) lockedRows.push(html); else freeRows.push(html);
-    });
-    var addRows = freeRows.concat(lockedRows).join('');
-    openSheet(sheetHead('متوسطة', fmtLong(k) + ' · ' + cur.length + ' من ' + MULTI_CAP) +
-      '<div class="small muted" style="margin-bottom:8px">متوسطة تاخد لحد ' + MULTI_CAP + ' أشخاص. أي غرفة (1401–1420) ولينك وعلاجات لعضو واحد بس.</div>' +
-      (full ? '<div class="an-full-note" style="margin-bottom:8px">متوسطة مكتملة (' + cur.length + ' من ' + MULTI_CAP + ') — شيل حد الأول لو عايز تبدّله.</div>' : '') +
-      (onRows || '<div class="dist-empty" style="margin-bottom:8px">لا أحد على متوسطة بعد.</div>') +
-      '<div class="sec-head" style="margin:10px 0 6px"><span class="sec-title">إضافة</span></div>' +
-      (addRows || '<div class="dist-empty">كل الطاقم مسند بالفعل.</div>') +
-      '<button type="button" class="btn btn-ghost btn-block" style="margin-top:10px" data-action="room-clear" data-room="' + esc(room) + '">إفراغ متوسطة</button>');
-  }
-
-  /* إزالة شخص واحد من متوسطة */
-  function removeSlotPerson(room, nurseId) {
-    var k = distKey();
-    var ref = db.collection('dists').doc(k);
-    return ref.get().then(function (doc) {
-      var data = doc.exists ? (doc.data() || {}) : {};
-      var rooms = data.rooms || {};
-      var cur = rooms[room] || {};
-      var rest = slotNurses(cur).filter(function (x) { return x !== nurseId; });
-      rooms[room] = rest.length ? slotRecOf(rest, cur) : {};
-      var clr2 = Object.assign({}, data.cleared || {});
-      if (rest.length) delete clr2[room]; else clr2[room] = 1;
-      return ref.set({ rooms: rooms, cleared: clr2 }, { merge: true }).then(function () { return rooms; });
-    }).then(function (rooms) {
-      if (!state.dist) state.dist = { rooms: {}, tasks: {} };
-      state.dist.rooms = rooms;
-      state.dist.carried = false;
-      logChange('dist', 'توزيعة ' + k + ' — ' + room + ': إزالة ' + distNurseName(nurseId), { day: k });
-      try { closeSheet(); } catch (e1) {}
-      renderDist();
-      toast('أُزيل من ' + room);
-    }).catch(function (e) {
-      if (window.console) console.error(e);
-      try { closeSheet(); } catch (e2) {}
-      toast(e && e.code === 'permission-denied' ? 'اليوم مقفول — لا يمكن الحفظ فيه' : 'تعذّر الحفظ');
-    });
-  }
-
   function saveRoom(room, nurseId, fromText) {
     var k = distKey();
     var ref = db.collection('dists').doc(k);
@@ -1156,25 +861,15 @@
         rooms = JSON.parse(JSON.stringify(state.dist.rooms || {}));
       }
       var cur = rooms[room] || {};
-      var clr = Object.assign({}, data.cleared || {});
-      if (isMultiSlot(room)) {
-        var list = slotNurses(cur);
-        if (!nurseId) { rooms[room] = {}; clr[room] = 1; }
-        else if (list.indexOf(nurseId) >= 0) { /* موجود بالفعل */ }
-        else if (list.length >= MULTI_CAP) { throw new Error('SLOT_FULL'); }
-        else { list.push(nurseId); rooms[room] = slotRecOf(list, cur); delete clr[room]; }
-      } else {
-        if (cur.nurse && nurseId && cur.nurse !== nurseId && !force) {
-          throw new Error('ROOM_TAKEN');
-        }
-        var rec = { nurse: nurseId || '' };
-        if (!nurseId) { /* clearing also drops the handover name */ }
-        else if (fromText !== undefined && fromText !== null) rec.from = fromText;
-        else if (cur.from) rec.from = cur.from;
-        rooms[room] = rec;
-        if (!nurseId) clr[room] = 1; else delete clr[room];
+      if (cur.nurse && nurseId && cur.nurse !== nurseId && !force) {
+        throw new Error('ROOM_TAKEN');
       }
-      return ref.set({ rooms: rooms, cleared: clr }, { merge: true }).then(function () { return rooms; });
+      var rec = { nurse: nurseId || '' };
+      if (!nurseId) { /* clearing also drops the handover name */ }
+      else if (fromText !== undefined && fromText !== null) rec.from = fromText;
+      else if (cur.from) rec.from = cur.from;
+      rooms[room] = rec;
+      return ref.set({ rooms: rooms }, { merge: true }).then(function () { return rooms; });
     }).then(function (rooms) {
       if (!state.dist) state.dist = { rooms: {}, tasks: {} };
       state.dist.rooms = rooms;
@@ -1183,8 +878,7 @@
       try { closeSheet(); } catch (e1) {}
       renderDist();
     }).catch(function (e) {
-      if (e && e.message === 'SLOT_FULL') { toast('متوسطة مكتملة (٣ من ٣) — شيل حد الأول لو عايز تضيف غيره'); }
-      else if (e && e.message === 'ROOM_TAKEN') { toast('مسندة بالفعل لغيرها — غيّرها من صفها'); }
+      if (e && e.message === 'ROOM_TAKEN') { toast('مسندة بالفعل لغيرها — غيّرها من صفها'); }
       else { if (window.console) console.error(e); try { closeSheet(); } catch (e2) {} toast(e && e.code === 'permission-denied' ? 'اليوم مقفول — لا يمكن الحفظ فيه' : 'تعذّر الحفظ'); }
     });
   }
@@ -1193,17 +887,15 @@
     var k = distKey();
     var rooms = (state.dist && state.dist.rooms) || {};
     var opts = SLOT_LIST.map(function (slot) {
-      var list = slotNurses(rooms[slot]);
-      var mine = list.indexOf(nurseId) >= 0;
-      var multi = isMultiSlot(slot);
-      var taken = multi ? (list.length >= MULTI_CAP && !mine) : (list.length > 0 && !mine);
+      var owner = (rooms[slot] || {}).nurse || '';
+      var mine = owner === nurseId;
+      var taken = !!owner && !mine;
       return '<button type="button" class="case-pill' + (isTaskSlot(slot) ? ' task' : ' room') + (mine ? ' on' : '') + (taken ? ' dim' : '') + '"' +
         (taken ? ' disabled' : ' data-action="slot-take" data-slot="' + esc(slot) + '" data-nurse="' + esc(nurseId) + '"') + '>' +
-        esc(slot) + (multi ? ' · ' + list.length + '/' + MULTI_CAP : '') +
-        (!multi && taken ? ' · ' + esc(distNurseName(list[0]).split(' ')[0]) : '') + '</button>';
+        esc(slot) + (taken ? ' · ' + esc(distNurseName(owner).split(' ')[0]) : '') + '</button>';
     }).join('');
     openSheet(sheetHead('إسناد ' + distNurseName(nurseId), fmtLong(k)) +
-      '<div class="dist-empty" style="margin-bottom:8px">كل غرفة ومهمة تُسند مرة واحدة — ما عدا متوسطة فتقبل لحد ' + MULTI_CAP + '. ما هو مسند لغيرها يظهر مقفولاً.</div>' +
+      '<div class="dist-empty" style="margin-bottom:8px">كل غرفة ومهمة تُسند مرة واحدة. ما هو مسند لغيرها يظهر مقفولاً.</div>' +
       '<div class="case-grid">' + opts + '</div>' +
       '<button type="button" class="btn btn-ghost btn-block" style="margin-top:10px" data-action="view-profile" data-id="' + esc(nurseId) + '">بيانات ' + esc(String(distNurseName(nurseId)).split(' ')[0]) + '</button>');
   }
@@ -1704,7 +1396,7 @@
     var d = map[k] || {}, out = [];
     var rooms = d.rooms || {};
     Object.keys(rooms).forEach(function (slot) {
-      if (slotHas(rooms[slot], id)) out.push(slot);
+      if (rooms[slot] && rooms[slot].nurse === id) out.push(slot);
     });
     var tasks = d.tasks || {};
     (tasks[id] || []).forEach(function (c) { if (out.indexOf(c) === -1) out.push(c); });
@@ -3292,38 +2984,29 @@
       .catch(function (e) { if (window.console) console.error(e); toast('تعذّر سحب الطلب'); });
   }
   /* الموافقة على الإلغاء تحذفها من شفت اليوم ومن توزيعتها، ثم تُسجَّل */
-  /* إزالة شخص من يوم: تُفرَّغ أي غرفة أو مهمة يحملها في توزيعة نفس اليوم.
-     تُستدعى من كل مسار يزيله من شفتات اليوم (إزالة من الشفت، تبديل، اعتماد إلغاء). */
   function clearDistOf(nurseId, dateKey) {
-    if (!nurseId || !dateKey) return Promise.resolve(null);
     var ref = db.collection('dists').doc(dateKey);
     return ref.get().then(function (snap) {
       if (!snap.exists) return null;
       var v = snap.data() || {};
       var rooms = v.rooms || {}, tasks = v.tasks || {};
-      var next = null, touched = false, clearedTasks = false;
-      var clr = Object.assign({}, v.cleared || {}), clrTouched = false;
+      var payload = null;
       Object.keys(rooms).forEach(function (slot) {
         var rc = rooms[slot] || {};
-        if (!slotHas(rc, nurseId)) return;
-        if (!next) next = JSON.parse(JSON.stringify(rooms));
-        var rest = slotNurses(rc).filter(function (x) { return x !== nurseId; });
-        next[slot] = rest.length ? slotRecOf(rest, rc) : { nurse: '', from: '', task: !!rc.task };
-        if (rest.length) delete clr[slot]; else clr[slot] = 1;
-        clrTouched = true;
-        touched = true;
+        if (rc.nurse === nurseId) {
+          if (!payload) payload = {};
+          if (!payload.rooms) payload.rooms = {};
+          payload.rooms[slot] = { nurse: '', from: '', task: !!rc.task };
+        }
       });
-      if (tasks[nurseId] && tasks[nurseId].length) { touched = true; clearedTasks = true; }
-      if (!touched) return null;
-      var upd = { updatedAt: nowTs() };
-      if (next) upd.rooms = next;
-      if (clrTouched) upd.cleared = clr;
-      if (clearedTasks) { upd.tasks = {}; upd.tasks[nurseId] = []; }
-      return ref.set(upd, { merge: true }).then(function () {
-        if (next && state.dist && state.distKey === dateKey) { state.dist.rooms = next; }
-        if (next && state.view === 'dist' && state.distKey === dateKey) { try { renderDist(); } catch (e2) { } }
-        return null;
-      });
+      if (tasks[nurseId]) {
+        if (!payload) payload = {};
+        payload.tasks = {};
+        payload.tasks[nurseId] = [];
+      }
+      if (!payload) return null;
+      payload.updatedAt = nowTs();
+      return ref.set(payload, { merge: true });
     }).catch(function (e) { if (window.console) console.error(e); return null; });
   }
   function approveCancel(id) {
@@ -5734,8 +5417,6 @@
     }
 
     state.assignments[k] = next;
-    /* خرج من اليوم كله؟ يخرج من توزيعته أيضاً — لا تبقى غرفة باسمه */
-    if (!added && shiftsOn(k, nurseId).length === 0) clearDistOf(nurseId, k);
     var asHead = (state.role === 'head');
     if (asHead) {
       state.dayStatus[k] = 'draft';
@@ -5812,15 +5493,7 @@
       appliedSwap: s.id, updatedAt: nowTs(), updatedBy: state.uid
     }, { merge: true });
     batch.update(db.collection(SWAPS).doc(s.id), { applied: true, appliedAt: nowTs() });
-    var goneFrom = nf.day.indexOf(s.requesterId) < 0 && nf.night.indexOf(s.requesterId) < 0;
-    var goneTo = nt.day.indexOf(s.targetId) < 0 && nt.night.indexOf(s.targetId) < 0;
-    return batch.commit().then(function () {
-      /* من غادر يوماً لا تبقى غرفته فيه باسمه */
-      return Promise.all([
-        goneFrom ? clearDistOf(s.requesterId, s.from.dateKey) : null,
-        goneTo ? clearDistOf(s.targetId, s.to.dateKey) : null
-      ]);
-    });
+    return batch.commit();
   }
 
   function acceptSwap(id) {
@@ -5976,7 +5649,6 @@
       case 'wallet-save': saveWallet(); break;
       case 'wallet-print': printWallet(); break;
       case 'slot-clear': { var sl = t.getAttribute('data-slot') || ''; if (sl) { window.__roomForce = null; saveRoom(sl, ''); toast('أُفرغت ' + sl); } break; }
-      case 'slot-unpick': { var su = t.getAttribute('data-slot') || ''; var sn = t.getAttribute('data-nurse') || ''; if (su && sn) removeSlotPerson(su, sn); break; }
       case 'accounts-open': openAccounts(); break;
       case 'acc-create': createAccount(t.getAttribute('data-staff') || ''); break;
       case 'acc-reset': reissueAccount(t.getAttribute('data-staff') || ''); break;
@@ -6032,13 +5704,6 @@
       case 'room-clear': saveRoom(t.getAttribute('data-room') || '', ''); break;
       case 'slot-take': { saveRoom(t.getAttribute('data-slot') || '', t.getAttribute('data-nurse') || '', undefined); break; }
       case 'room-save-from': { var rf = document.getElementById('roomFrom'); saveRoom(t.getAttribute('data-room') || '', (((state.dist||{}).rooms||{})[t.getAttribute('data-room')]||{}).nurse || '', rf ? rf.value.trim() : ''); break; }
-      case 'absent-open': openAbsentSheet(t.getAttribute('data-key') || distKey()); break;
-      case 'absent-toggle': {
-        var ak = t.getAttribute('data-key') || distKey();
-        var an = t.getAttribute('data-nurse') || '';
-        toggleAbsent(ak, an).then(function () { openAbsentSheet(ak); });
-        break;
-      }
       case 'dist-edit': openDistEdit(key); break;
       case 'dist-toggle': toggleDistCase(key, t.getAttribute('data-code') || ''); break;
       case 'dist-remove': removeDistCase(key, t.getAttribute('data-code') || ''); break;
@@ -7587,7 +7252,6 @@
     loadWallet();
     paintCacheStamp();
     render();
-    if (!state.autoDistRan) { state.autoDistRan = true; try { scheduleAutoDist(); } catch (e) { } }
   }
   function subscribeDays(force) {
     var r = daysRange();
