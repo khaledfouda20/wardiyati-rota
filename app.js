@@ -3274,7 +3274,7 @@
       '<div class="card card-tight" style="margin-bottom:10px">' +
         '<div class="sec-head"><span class="sec-title">طلبات التبديل</span>' +
         '<span class="sec-note">' + (pendingFor(me).length + (state.role === 'head' ? pendingCancelsAll().length : 0)) + ' بانتظارك</span></div>' +
-        '<p class="small muted" style="margin:0 2px 10px">الطلب يذهب إلى عضو واحد. التبديل ممكن يكون شفت قصاد شفت، أو تسليم: زميل مالوش شفت في اليوم ده يستلم شفتك من غير ما يديك حاجة. ' +
+        '<p class="small muted" style="margin:0 2px 10px">الطلب يذهب إلى عضو واحد. التبديل ممكن يكون شفت قصاد شفت، أو تسليم: أي زميل يستلم شفتك من غير ما يديك حاجة، طول ما الشفت ده مش عليه. ' +
           'في الحالتين لازم يقبل الزميل الأول، وبعدها تعتمده المشرفة أو رئيسة القسم، والجدول ما بيتغيّرش غير بعد الاعتماد.</p>' +
         '<button type="button" class="btn btn-primary btn-block" data-action="start-swap">+ طلب تبديل جديد</button>' +
       '</div>' +
@@ -3826,42 +3826,44 @@
 
     if (w.step === 2) {
       if (!w.target) {
-        /* التبديل مش لازم يكون شفت قصاد شفت: زميل مالوش شفت في اليوم ده
-           يقدر يستلم شفتك من غير ما يديك حاجة (تسليم). */
-        var others = D.STAFF.filter(function (n) {
-          if (n.id === me) return false;
-          if (compatibleSlots(n.id, w.mine).length) return true;
-          return !shiftOf(w.mine.dateKey, n.id);
-        });
+        /* التسليم لكل الفريق: أي زميل يقدر يستلم شفتك طول ما الشفت ده مش عليه أصلاً. */
+        var mineArr = ((state.assignments[w.mine.dateKey] || {})[w.mine.type] || []);
+        var others = D.STAFF.filter(function (n) { return n.id !== me; });
         body = '<div class="sec-head"><span class="sec-title">اختيار عضو الفريق</span><span class="sec-note">' + others.length + ' عضو</span></div>' +
           others.map(function (n) {
             var cnt = compatibleSlots(n.id, w.mine).length;
-            return '<button type="button" class="pick-row" data-action="wiz-target" data-id="' + n.id + '">' +
+            var hasMine = mineArr.indexOf(n.id) !== -1;
+            var busy = !!shiftOf(w.mine.dateKey, n.id);
+            var sub = hasMine
+              ? 'عنده الشفت ده بالفعل في نفس اليوم'
+              : (cnt ? cnt + ' شفت قابل للتبديل'
+                     : (busy ? 'شغال النهاردة · يستلم شفتك' : 'مفيش شفت في اليوم ده — يستلم شفتك'));
+            return '<button type="button" class="pick-row' + (hasMine ? ' dim' : '') + '"' +
+              (hasMine ? ' disabled' : ' data-action="wiz-target" data-id="' + n.id + '"') + '>' +
               '<span class="id-av" style="width:32px;height:32px;flex:0 0 32px;font-size:12px">' + initials(n.name) + '</span>' +
               '<span class="pick-main"><span class="pick-t">' + esc(n.name) + '</span>' +
-              '<span class="pick-s">' + (cnt ? cnt + ' شفت قابل للتبديل' : 'مفيش شفت في اليوم ده — يستلم شفتك') + '</span></span>' +
-              '<span class="pick-chev">›</span></button>';
+              '<span class="pick-s">' + sub + '</span></span>' +
+              (hasMine ? '' : '<span class="pick-chev">›</span>') + '</button>';
           }).join('');
         nav = '<div class="wiz-nav"><button type="button" class="btn btn-ghost" data-action="wiz-back">السابق</button></div>';
       } else {
         var tgt = nurseById(w.target);
         var opts = compatibleSlots(w.target, w.mine);
+        /* التسليم متاح لكل زميل طول ما الشفت ده مش عليه: الزميل يقدر يستلم شفتك فوق شفته */
+        var giveRow = '<button type="button" class="pick-row" data-action="wiz-give">' +
+            '<span class="pill t-' + w.mine.type + '" style="width:26px;flex:0 0 26px">' + SH[w.mine.type].short + '</span>' +
+            '<span class="pick-main"><span class="pick-t">تسليم من غير ما آخد منه حاجة</span>' +
+            '<span class="pick-s">' + esc(tgt.name.split(' ')[0]) + ' يستلم شفتك ومش بيديك شفت</span></span>' +
+            '<span class="pick-chev">›</span></button>';
         body = '<div class="sec-head"><span class="sec-title">شفت ' + esc(tgt.name.split(' ')[0]) + '</span>' +
-          '<span class="sec-note">' + opts.length + ' متاحة</span></div>' +
+          '<span class="sec-note">' + (opts.length ? opts.length + ' متاحة' : 'مفيش شفت للتبديل') + '</span></div>' + giveRow +
           (opts.map(function (s) {
             return '<button type="button" class="pick-row" data-action="wiz-theirs" data-key="' + s.dateKey + '" data-type="' + s.type + '">' +
               '<span class="pill t-' + s.type + '" style="width:26px;flex:0 0 26px">' + SH[s.type].short + '</span>' +
               '<span class="pick-main"><span class="pick-t">' + fmtLong(s.dateKey) + '</span>' +
               '<span class="pick-s">' + SH[s.type].label + ' · <span class="num rng">' + timeLabel(s.type) + '</span></span></span>' +
               '<span class="pick-chev">›</span></button>';
-          }).join('') || ('<div class="empty-state"><b>لا يوجد شفت مناسب</b>' +
-            (function () {
-              var d = state.assignments[w.mine.dateKey] || {};
-              var same = ORDER.some(function (t) { return (d[t] || []).indexOf(w.target) !== -1; });
-              return same
-                ? 'التبديل في نفس اليوم مرفوض — هيبقى الطرفين في شفتين في نفس اليوم. اختار عضو تاني أو شفت في يوم مختلف.'
-                : 'اختيار عضو آخر أو شفت مختلفة';
-            })() + '</div>'));
+          }).join(''));
         nav = '<div class="wiz-nav"><button type="button" class="btn btn-ghost" data-action="wiz-back-nurse">عضو آخر</button></div>';
       }
     }
@@ -5970,6 +5972,9 @@
     if (btn) { btn.disabled = true; btn.textContent = 'جارٍ الإرسال…'; }
 
     var give = !!w.give || !w.theirs;
+    if (give && ((state.assignments[w.mine.dateKey] || {})[w.mine.type] || []).indexOf(w.target) !== -1) {
+      toast('الزميل عنده الشفت ده بالفعل في نفس اليوم'); return;
+    }
     var doc = {
       type: give ? 'give' : 'swap',
       requesterId: state.me,
@@ -6202,19 +6207,24 @@
         renderWizard();
         break;
       case 'wiz-target': {
+        /* كل زميل يفتح خطوة الشفتات: التسليم ظاهر دايماً كخيار، والتبديل لو فيه شفت متاح */
         state.wiz.target = id;
         state.wiz.theirs = null;
-        state.wiz.give = !compatibleSlots(id, state.wiz.mine).length;
-        if (state.wiz.give) state.wiz.step = 3;
+        state.wiz.give = false;
+        state.wiz.step = 2;
         renderWizard();
         break;
       }
       case 'wiz-theirs':
         state.wiz.theirs = { nurseId: state.wiz.target, dateKey: key, type: type };
+        state.wiz.give = false;
         state.wiz.step = 3; renderWizard();
         break;
+      case 'wiz-give':
+        state.wiz.theirs = null; state.wiz.give = true; state.wiz.step = 3; renderWizard();
+        break;
       case 'wiz-back':
-        if (state.wiz.step === 3) { state.wiz.step = 2; state.wiz.theirs = null; }
+        if (state.wiz.step === 3) { state.wiz.step = 2; state.wiz.theirs = null; state.wiz.give = false; }
         else { state.wiz.step = 1; state.wiz.target = null; state.wiz.theirs = null; }
         renderWizard();
         break;
