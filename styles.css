@@ -4529,6 +4529,13 @@ html[data-theme="dark"] .permit-full{background:rgba(248,113,113,.10);border-col
 .cs-head .chat-bar{align-items:center;gap:8px}
 .cs-head .chat-bar .btn{margin-inline-start:auto}
 .cs-count{font-size:12.5px;font-weight:800;color:#26389c;background:#e8eefc;border-radius:999px;padding:3px 10px}
+.cs-tabs{display:flex;gap:5px;background:var(--solid-2);border-radius:14px;padding:5px;
+  box-shadow:var(--shadow-sm2);margin-bottom:10px}
+.cs-tab{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;min-height:38px;border-radius:10px;
+  font-size:12.5px;font-weight:800;color:var(--solid-ink-2)}
+.cs-tab.on{background:#26389c;color:#fff}
+.cs-tab b{font-size:11px;font-weight:800;opacity:.75}
+.cs-tab.on b{opacity:.95}
 .cs-list{display:flex;flex-direction:column;gap:8px}
 .cs-row{display:flex;gap:10px;align-items:flex-start;background:var(--solid-2);border-radius:14px;
   padding:10px 11px;box-shadow:var(--shadow-sm2);color:var(--solid-ink)}

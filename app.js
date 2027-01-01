@@ -62,6 +62,7 @@
     casesError: '',
     casesPainted: false,
     casesBy: '',
+    caseTab: 'markaza',
     caseDraft: null
   };
 
@@ -6238,6 +6239,7 @@
       case 'pen-cancel': askCancelPen(id); break;
       case 'pen-cancel-yes': cancelPen(id); break;
       case 'remove-photo': removePhoto(); break;
+      case 'case-tab': state.caseTab = (key === 'motawaseta' ? 'motawaseta' : 'markaza'); renderCases(); break;
       case 'case-open': openCaseSheet(t.getAttribute('data-id') || ''); break;
       case 'case-chip': pickCaseChip(type, key || ''); break;
       case 'case-save': saveCase(); break;
@@ -6564,21 +6566,42 @@
   }
 
   /* ---------- الحالات: مرضى الغرف ----------
-     وثيقة واحدة (cases/current) فيها كل الغرف كنص JSON: فتح التبويب = قراءة واحدة،
+     وثيقة واحدة (cases/current) فيها القائمتين كنص JSON: فتح التبويب = قراءة واحدة،
      والحفظ = كتابة واحدة. لا شيء يُقرأ خارج هذا التبويب. */
-  var CASE_ROOMS = ['1401', '1402', '1403', '1404', '1405', '1406', '1407', '1408', '1409', '1410',
-    '1411', '1412', '1413', '1414', '1415', '1416', '1417', '1418', '1419', '1420'];
+  var CASE_LISTS = [
+    { key: 'markaza', label: 'مركزة', rooms: ['1401', '1402', '1403', '1404', '1405', '1406', '1407', '1408', '1409', '1410',
+      '1411', '1412', '1413', '1414', '1415', '1416', '1417', '1418', '1419', '1420'] },
+    { key: 'motawaseta', label: 'متوسطة', rooms: ['1501', '1502', '1503', '1504', '1505', '1506', '1507', '1508', '1509', '1510'] }
+  ];
   var CASE_LINES = ['كانيولا', 'CVL', 'تنفس صناعى', 'BLOOD', 'CT'];
   var CASE_FEED = ['رضاعة', 'اعتيادي', 'NPO', 'رايل'];
   var CASE_PHYSIO = ['صدر', 'صدر وعضلات'];
 
   function canEditCases() { return state.role === 'head' || state.role === 'supervisor'; }
-  function casesList() { return Array.isArray(state.cases) ? state.cases : []; }
-  function caseOf(room) {
-    var l = casesList();
-    for (var i = 0; i < l.length; i++) if (l[i] && String(l[i].room) === String(room)) return l[i];
+  function caseListDef(k) {
+    for (var i = 0; i < CASE_LISTS.length; i++) if (CASE_LISTS[i].key === k) return CASE_LISTS[i];
+    return CASE_LISTS[0];
+  }
+  function activeCaseKey() { return state.caseTab === 'motawaseta' ? 'motawaseta' : 'markaza'; }
+  function caseData() {
+    var d = state.cases;
+    if (!d || typeof d !== 'object' || Array.isArray(d)) return { markaza: [], motawaseta: [] };
+    return d;
+  }
+  function casesOf(k) {
+    var d = caseData();
+    return Array.isArray(d[k]) ? d[k] : [];
+  }
+  function caseFind(room) {
+    for (var i = 0; i < CASE_LISTS.length; i++) {
+      var l = casesOf(CASE_LISTS[i].key);
+      for (var j = 0; j < l.length; j++) {
+        if (l[j] && String(l[j].room) === String(room)) return { key: CASE_LISTS[i].key, item: l[j] };
+      }
+    }
     return null;
   }
+  function caseOf(room) { var f = caseFind(room); return f ? f.item : null; }
   function caseDate(d) {
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d || ''));
     return m ? (m[3] + '/' + m[2]) : esc(d || '');
@@ -6594,13 +6617,18 @@
     if (state.casesBusy) return;
     state.casesBusy = true;
     db.collection('cases').doc('current').get().then(function (doc) {
-      var list = [];
+      var data = { markaza: [], motawaseta: [] };
       if (doc.exists) {
-        try { list = JSON.parse(doc.data().json || '[]'); } catch (e) { list = []; }
-        if (!Array.isArray(list)) list = [];
+        var parsed = null;
+        try { parsed = JSON.parse(doc.data().json || 'null'); } catch (e) { parsed = null; }
+        if (Array.isArray(parsed)) data.markaza = parsed;
+        else if (parsed && typeof parsed === 'object') {
+          if (Array.isArray(parsed.markaza)) data.markaza = parsed.markaza;
+          if (Array.isArray(parsed.motawaseta)) data.motawaseta = parsed.motawaseta;
+        }
         state.casesBy = doc.data().updatedByName || '';
       }
-      state.cases = list;
+      state.cases = data;
       state.casesLoaded = true;
       state.casesBusy = false;
       state.casesError = '';
@@ -6608,7 +6636,7 @@
     }).catch(function (e) {
       state.casesBusy = false;
       state.casesLoaded = true;
-      state.cases = casesList();
+      state.cases = caseData();
       state.casesError = 'تعذّر تحميل الحالات';
       if (window.console) console.error(e);
       renderCases();
@@ -6631,17 +6659,29 @@
     if (!host) return;
     state.casesPainted = true;
     var ed = canEditCases();
-    var filled = 0;
-    CASE_ROOMS.forEach(function (r) { if (caseOf(r)) filled++; });
+    var key = activeCaseKey();
+    var def = caseListDef(key);
+    var counts = {};
+    CASE_LISTS.forEach(function (d) {
+      var n = 0;
+      var l = casesOf(d.key);
+      d.rooms.forEach(function (r) {
+        for (var i = 0; i < l.length; i++) if (l[i] && String(l[i].room) === r) { n++; break; }
+      });
+      counts[d.key] = n;
+    });
     var head = '<div class="card card-tight cs-head">' +
       '<div class="chat-bar"><h2>الحالات</h2>' +
-        '<span class="cs-count num">' + filled + ' / ' + CASE_ROOMS.length + '</span>' +
         '<button type="button" class="btn btn-ghost" style="min-height:32px;padding:0 11px;font-size:11.5px" data-action="cases-reload">تحديث</button>' +
       '</div>' +
       '<div class="small muted">' + (ed ? 'دوس على الغرفة لتعديل الحالة.' : 'حالات الغرف — للقراءة فقط.') +
         (state.casesBy ? ' آخر تعديل: ' + esc(state.casesBy) + '.' : '') + '</div>' +
       '</div>';
-    var rows = CASE_ROOMS.map(function (r) {
+    var sw = '<div class="cs-tabs">' + CASE_LISTS.map(function (d) {
+      return '<button type="button" class="cs-tab' + (d.key === key ? ' on' : '') + '" data-action="case-tab" data-key="' +
+        d.key + '">' + esc(d.label) + '<b class="num">' + (counts[d.key] || 0) + '</b></button>';
+    }).join('') + '</div>';
+    var rows = def.rooms.map(function (r) {
       var c = caseOf(r);
       if (!c) {
         return '<div class="cs-row is-empty"' + (ed ? ' data-action="case-open" data-id="' + r + '"' : '') + '>' +
@@ -6664,7 +6704,7 @@
       ? '<div class="card card-tight cs-err">' + esc(state.casesError) +
         ' <button type="button" class="btn btn-ghost" style="min-height:30px;padding:0 10px;font-size:11.5px" data-action="cases-reload">إعادة المحاولة</button></div>'
       : '';
-    host.innerHTML = head + err + '<div class="cs-list">' + rows + '</div>';
+    host.innerHTML = head + sw + err + '<div class="cs-list">' + rows + '</div>';
   }
 
   function openCaseSheet(room) {
@@ -6760,31 +6800,38 @@
       physio: d.physio || ''
     };
     var empty = !entry.name && !entry.med && !entry.dx && !entry.age && !entry.wt && !entry.lines;
-    var list = casesList().slice();
+    var owner = caseFind(d.room);
+    var key = owner ? owner.key : activeCaseKey();
+    var list = casesOf(key).slice();
     var idx = -1;
     for (var i = 0; i < list.length; i++) if (list[i] && String(list[i].room) === entry.room) idx = i;
     if (empty) { if (idx >= 0) list.splice(idx, 1); }
     else if (idx >= 0) list[idx] = entry; else list.push(entry);
     list.sort(function (a, b) { return String(a.room).localeCompare(String(b.room)); });
-    writeCases(list, empty ? 'تم إفراغ الغرفة' : 'تم حفظ الحالة');
+    writeCases(key, list, empty ? 'تم إفراغ الغرفة' : 'تم حفظ الحالة');
   }
 
   function clearCase(room) {
     if (!canEditCases()) return;
-    var list = casesList().filter(function (c) { return c && String(c.room) !== String(room); });
-    writeCases(list, 'تم إفراغ الغرفة');
+    var owner = caseFind(room);
+    var key = owner ? owner.key : activeCaseKey();
+    var list = casesOf(key).filter(function (c) { return c && String(c.room) !== String(room); });
+    writeCases(key, list, 'تم إفراغ الغرفة');
   }
 
-  function writeCases(list, msg) {
+  function writeCases(key, list, msg) {
     var by = state.myName || '';
     if (!by) { try { var me = nurseById(state.me); by = (me && me.name) || ''; } catch (e) { } }
+    var next = {};
+    CASE_LISTS.forEach(function (d) { next[d.key] = casesOf(d.key).slice(); });
+    next[key] = list;
     db.collection('cases').doc('current').set({
-      json: JSON.stringify(list),
+      json: JSON.stringify(next),
       updatedAt: nowTs(),
       updatedBy: state.uid,
       updatedByName: by
     }).then(function () {
-      state.cases = list;
+      state.cases = next;
       state.casesLoaded = true;
       state.casesError = '';
       state.casesBy = by;
