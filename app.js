@@ -642,13 +642,10 @@
     var night = (state.assignments[k] && state.assignments[k].night) || [];
     var morning = (state.assignments[k] && state.assignments[k].morning) || [];
     var afternoon = (state.assignments[k] && state.assignments[k].afternoon) || [];
+    /* ناحية النهار الأول: Long و24 ثم صباحي وضهر، والنايت لوحده آخر التوزيعة */
     day.forEach(function (id) {
       if (seen[id]) return; seen[id] = 1;
       out.push({ id: id, code: night.indexOf(id) >= 0 ? '24' : 'L' });
-    });
-    night.forEach(function (id) {
-      if (seen[id]) return; seen[id] = 1;
-      out.push({ id: id, code: 'N' });
     });
     morning.forEach(function (id) {
       if (seen[id]) return; seen[id] = 1;
@@ -657,6 +654,10 @@
     afternoon.forEach(function (id) {
       if (seen[id]) return; seen[id] = 1;
       out.push({ id: id, code: 'A' });
+    });
+    night.forEach(function (id) {
+      if (seen[id]) return; seen[id] = 1;
+      out.push({ id: id, code: 'N' });
     });
     return out;
   }
