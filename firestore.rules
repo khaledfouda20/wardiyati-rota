@@ -45,7 +45,7 @@ service cloud.firestore {
       /* الدخول يقرأ وثيقة كود واحدة قبل تسجيل الدخول، فيبقى القراءة المباشرة مفتوحة.
          أما سرد الجدول كله (list) فلا: كان أي زائر يستطيع تعداد أكواد الممرضات. */
       allow get: if true;
-      allow list: if signedIn();
+      allow list: if hasProfile();
       allow write: if isHead();
     }
 
@@ -87,7 +87,7 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['code'])
         && request.resource.data.code is string
         && request.resource.data.code.matches('^[a-z0-9]{3,20}$');
-      allow read: if signedIn();
+      allow read: if hasProfile();
       allow write: if isHead();
       allow update: if hasProfile()
         && profile().nurseId == nurseId
@@ -128,13 +128,13 @@ service cloud.firestore {
     }
 
     match /dayLocks/{dateKey} {
-      allow read: if signedIn();
+      allow read: if hasProfile();
       allow write: if isHead();
     }
 
     /* أيام التوزيع: القراءة للجميع، والكتابة لرئيسة التمريض أو لتنفيذ تبديل مقبول — إلا إذا كان اليوم مقفلاً */
     match /days/{dateKey} {
-      allow read: if signedIn();
+      allow read: if hasProfile();
       allow create, delete: if isHead() && !dayLocked(dateKey);
       allow update: if !dayLocked(dateKey) && (isHead() || supOnly() || swapApplies(dateKey) || supervisorAppend() || supervisorRemove() || shiftDuty());
     }
@@ -176,12 +176,29 @@ function supervisorAppend() {
         && request.resource.data.night.size() <= resource.data.night.size() + 1;
     }
 
-    /* ممرضتان في تبديل مقبول تحرّكان اسميهما فقط داخل اليومين المعنيين */
+    /* ---- تبديل الشفتات ----
+       المسار: ممرضة تطلب ← الممرضة الأخرى تقبل ← المشرفة أو الرئيسة تعتمد ← الجدول يتغيّر.
+       لا يلمس الجدول قبل الاعتماد. */
+    function staffDoc(id) {
+      return get(/databases/$(database)/documents/staff/$(id)).data;
+    }
+    function staffHasAccount(id) {
+      return exists(/databases/$(database)/documents/staff/$(id))
+        && staffDoc(id).uid is string
+        && staffDoc(id).uid.size() > 0;
+    }
+    function swapApproved(s) {
+      return s.status == 'approved'
+        && s.approvedBy is string
+        && s.approvedAt is timestamp;
+    }
+    /* الجدول يتغيّر فقط لتبديل معتمد، وبمقدار ممرضتين فقط في الورديتين */
     function swapApplies(dateKey) {
       let s = get(/databases/$(database)/documents/swaps/$(request.resource.data.appliedSwap)).data;
       return request.resource.data.appliedSwap is string
-        && s.status == 'accepted'
-        && (s.requesterUid == request.auth.uid || s.targetUid == request.auth.uid)
+        && swapApproved(s)
+        && (s.requesterUid == request.auth.uid || s.targetUid == request.auth.uid
+            || isSupervisor() || isHead())
         && (s.from.dateKey == dateKey || s.to.dateKey == dateKey)
         && request.resource.data.status == resource.data.status
         && request.resource.data.day.removeAll([s.requesterId, s.targetId]).toSet()
@@ -190,41 +207,92 @@ function supervisorAppend() {
              == resource.data.night.removeAll([s.requesterId, s.targetId]).toSet();
     }
 
-    /* طلبات التبديل: تُنشأ من صاحبتها، ويوافق عليها الطرف الآخر */
+    /* طلبات التبديل: تُنشأ من صاحبتها، تقبلها الطرف الآخر، وتعتمدها المشرفة أو الرئيسة */
     match /swaps/{swapId} {
-      /* رئيسة القسم توافق على الطلب أو ترفضه أو تعلّمه كمطبّق — بدون تغيير الأطراف أو الورديتين */
-      allow update: if isHead()
-        && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['status', 'applied', 'appliedAt', 'acceptedBy', 'resolvedAt'])
-        && request.resource.data.requesterId == resource.data.requesterId
-        && request.resource.data.targetId == resource.data.targetId
-        && request.resource.data.from == resource.data.from
-        && request.resource.data.to == resource.data.to;
       allow read: if signedIn() && (
         isHead() || isSupervisor()
         || resource.data.requesterUid == request.auth.uid
         || resource.data.targetUid == request.auth.uid
       );
+
+      /* ---- إنشاء طلب تبديل: لصاحبة الطلب، لممرضة أخرى لها حساب، وبطرفين يطابقان وثيقتيهما ---- */
       allow create: if signedIn()
+        && request.resource.data.get('type', 'swap') == 'swap'
         && request.resource.data.requesterUid == request.auth.uid
         && request.resource.data.status == 'pending'
+        && request.resource.data.applied == false
         && request.resource.data.requesterId is string
-        && request.resource.data.targetId is string;
-      allow update: if signedIn() && (
-        isHead()
-        || (
-          (request.auth.uid == resource.data.requesterUid || request.auth.uid == resource.data.targetUid)
-          && request.resource.data.requesterId == resource.data.requesterId
-          && request.resource.data.targetId == resource.data.targetId
-          && (
-            request.resource.data.status == resource.data.status
-            || (request.auth.uid == resource.data.targetUid && resource.data.status == 'pending'
-                && request.resource.data.status in ['accepted', 'declined'])
-            || (request.auth.uid == resource.data.requesterUid && resource.data.status == 'pending'
-                && request.resource.data.status == 'cancelled')
-          )
-        )
-      );
+        && request.resource.data.targetId is string
+        && request.resource.data.requesterId != request.resource.data.targetId
+        && staffHasAccount(request.resource.data.requesterId)
+        && staffHasAccount(request.resource.data.targetId)
+        && staffDoc(request.resource.data.requesterId).uid == request.auth.uid
+        && request.resource.data.targetUid == staffDoc(request.resource.data.targetId).uid
+        && request.resource.data.from.nurseId == request.resource.data.requesterId
+        && request.resource.data.to.nurseId == request.resource.data.targetId;
+
+      /* ---- إنشاء طلب إلغاء شفت: لصاحبة الشفت فقط، بلا طرف ثانٍ ---- */
+      allow create: if signedIn()
+        && request.resource.data.type == 'cancel'
+        && request.resource.data.requesterUid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.applied == false
+        && request.resource.data.targetId == ''
+        && request.resource.data.from.nurseId == request.resource.data.requesterId
+        && staffDoc(request.resource.data.requesterId).uid == request.auth.uid;
+
+      /* ---- الطرفان: لا يغيّران الأطراف ولا التاريخين، ولا يعتمدان ---- */
+      allow update: if signedIn()
+        && (request.auth.uid == resource.data.requesterUid || request.auth.uid == resource.data.targetUid)
+        && request.resource.data.requesterId == resource.data.requesterId
+        && request.resource.data.targetId == resource.data.targetId
+        && request.resource.data.requesterUid == resource.data.requesterUid
+        && request.resource.data.targetUid == resource.data.targetUid
+        && request.resource.data.from == resource.data.from
+        && (resource.data.get('type', 'swap') == 'cancel' || request.resource.data.to == resource.data.to)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'resolvedAt', 'applied', 'appliedAt', 'acceptedBy'])
+        && (
+          (resource.data.status == 'pending' && request.auth.uid == resource.data.targetUid
+            && request.resource.data.status in ['accepted', 'declined']
+            && (request.resource.data.status == 'declined'
+                || request.resource.data.acceptedBy == request.auth.uid))
+          || (resource.data.status == 'pending' && request.auth.uid == resource.data.requesterUid
+            && request.resource.data.status == 'cancelled')
+          || (resource.data.status == 'accepted' && request.auth.uid == resource.data.targetUid
+            && request.resource.data.status == 'declined')
+          || (resource.data.status == 'approved' && request.resource.data.status == 'approved'
+            && request.resource.data.applied == true)
+        );
+
+      /* ---- الاعتماد: مشرفة أو رئيسة، وليست طرفاً في الطلب ---- */
+      allow update: if (isSupervisor() || isHead())
+        && request.auth.uid != resource.data.requesterUid
+        && request.auth.uid != resource.data.targetUid
+        && request.resource.data.requesterId == resource.data.requesterId
+        && request.resource.data.targetId == resource.data.targetId
+        && request.resource.data.requesterUid == resource.data.requesterUid
+        && request.resource.data.targetUid == resource.data.targetUid
+        && request.resource.data.from == resource.data.from
+        && (resource.data.get('type', 'swap') == 'cancel' || request.resource.data.to == resource.data.to)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'approvedBy', 'approvedAt', 'applied', 'appliedAt',
+                       'resolvedAt', 'decidedBy', 'decidedAt'])
+        && (
+          (resource.data.status == 'accepted'
+            && request.resource.data.status in ['approved', 'declined']
+            && request.resource.data.approvedBy == request.auth.uid)
+          || (resource.data.status == 'pending' && resource.data.get('type', 'swap') == 'swap'
+            && request.resource.data.status == 'declined')
+          || (resource.data.status == 'pending' && resource.data.get('type', 'swap') == 'cancel'
+            && isHead()
+            && request.resource.data.status in ['approved', 'rejected', 'stale']
+            && request.resource.data.decidedBy == request.auth.uid)
+          || (resource.data.status == 'approved'
+            && request.resource.data.status == 'approved'
+            && request.resource.data.applied == true)
+        );
+
       allow delete: if isHead();
     }
 
@@ -265,9 +333,9 @@ function supervisorAppend() {
       allow update: if (isHead() || isSupervisor()) && !isPastDay(dayKey)
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['assist']);
       /* إسناد المساعدين: مشرفهم ومشرفات التمريض فقط، وحقل assist وحده */
-      allow update: if (isAsup() || isSupervisor()) && !isPastDay(dayKey)
+      allow update: if (isAsup() || isSupervisor() || isHead()) && !isPastDay(dayKey)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['assist']);
-      allow create: if (isAsup() || isSupervisor()) && !isPastDay(dayKey)
+      allow create: if (isAsup() || isSupervisor() || isHead()) && !isPastDay(dayKey)
         && request.resource.data.keys().hasOnly(['assist']);
     }
 
@@ -287,63 +355,13 @@ function supervisorAppend() {
     /* محادثة القسم: كل حساب له ملف يقرأ ويكتب، والحذف لرئيسة التمريض والمشرفات فقط
        النشر باسم الغير ممنوع: الهوية والدور يُقارنان بملف الحساب، والحذف وحده يُسمح به. */
     match /chat/{msgId} {
-      allow read: if hasProfile();
-      allow create: if hasProfile()
-        && request.resource.data.uid == request.auth.uid
-        && request.resource.data.nurseId == profile().nurseId
-        && request.resource.data.role == profile().role
-        && request.resource.data.text is string
-        && request.resource.data.text.size() > 0
-        && request.resource.data.text.size() <= 1000
-        && request.resource.data.name is string
-        && request.resource.data.name.size() <= 80
-        && request.resource.data.createdAt is timestamp;
-      allow update: if false;
-      allow delete: if hasProfile()
-        && (isHead() || isSupervisor());
+      allow read, write: if false;
     }
 
 
     /* الرسائل الخاصة: طرفا المحادثة فقط — رئيسة التمريض ليست استثناءً */
     match /dms/{convId} {
-      allow read: if hasProfile() && request.auth.uid in resource.data.members;
-      allow create: if hasProfile()
-        && request.auth.uid in request.resource.data.members
-        && request.resource.data.members.size() == 2
-        && request.resource.data.memberIds is list
-        && request.resource.data.memberIds.size() == 2
-        && request.resource.data.createdAt is timestamp;
-      allow update: if hasProfile()
-        && request.auth.uid in resource.data.members
-        && request.resource.data.members == resource.data.members
-        && request.resource.data.memberIds == resource.data.memberIds
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastText', 'lastAt', 'lastUid', 'lastName']);
-      allow delete: if false;
-
-      match /msgs/{msgId} {
-        function dmMember() {
-          return hasProfile()
-            && request.auth.uid in get(/databases/$(database)/documents/dms/$(convId)).data.members;
-        }
-        allow read: if dmMember();
-        allow create: if dmMember()
-          && request.resource.data.uid == request.auth.uid
-          && request.resource.data.nurseId == profile().nurseId
-          && request.resource.data.text is string
-          && request.resource.data.text.size() > 0
-          && request.resource.data.text.size() <= 1000
-          && request.resource.data.createdAt is timestamp;
-        allow update, delete: if false;
-      }
-
-      /* علامة القراءة يكتبها صاحبها فقط */
-      match /reads/{uid} {
-        allow read: if hasProfile()
-          && request.auth.uid in get(/databases/$(database)/documents/dms/$(convId)).data.members;
-        allow write: if hasProfile()
-          && request.auth.uid == uid
-          && request.auth.uid in get(/databases/$(database)/documents/dms/$(convId)).data.members;
-      }
+      allow read, write: if false;
     }
 
     /* الجزاءات: الممرضة ترى جزاءاتها فقط، والمشرفة ورئيسة التمريض يرون الكل.
@@ -416,6 +434,16 @@ function supervisorAppend() {
     match /{document=**} {
       allow read, write: if false;
     }
+
+    /* المحفظة: خاصة بصاحبتها فقط */
+    match /wallet/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    /* الحالات: مرضى الغرف. يقرأها كل من له ملف في القسم، ويكتبها المشرفون ورئيسة التمريض. */
+    match /cases/{docId} {
+      allow read: if hasProfile();
+      allow write: if isHead() || isSupervisor();
+    }
   }
 }
-

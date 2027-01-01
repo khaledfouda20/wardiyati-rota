@@ -4523,3 +4523,37 @@ html[data-theme="dark"] .permit-line b{color:#e2e8f0}
 html[data-theme="dark"] .permit-big{color:#8ff0e2}
 html[data-theme="dark"] .permit-of{color:#94a3b8}
 html[data-theme="dark"] .permit-full{background:rgba(248,113,113,.10);border-color:rgba(248,113,113,.28);color:#fecaca}
+
+/* ---------- الحالات: مرضى الغرف ---------- */
+.cs-head{margin-bottom:10px}
+.cs-head .chat-bar{align-items:center;gap:8px}
+.cs-head .chat-bar .btn{margin-inline-start:auto}
+.cs-count{font-size:12.5px;font-weight:800;color:#26389c;background:#e8eefc;border-radius:999px;padding:3px 10px}
+.cs-list{display:flex;flex-direction:column;gap:8px}
+.cs-row{display:flex;gap:10px;align-items:flex-start;background:var(--solid-2);border-radius:14px;
+  padding:10px 11px;box-shadow:var(--shadow-sm2);color:var(--solid-ink)}
+.cs-row[data-action]{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.cs-row[data-action]:active{transform:scale(.995)}
+.cs-row.is-empty{background:transparent;border:1px dashed #cbd5e1;box-shadow:none;align-items:center;padding:8px 11px;opacity:.75}
+.cs-room{flex:0 0 auto;min-width:54px;text-align:center;font-size:12.5px;font-weight:800;color:#26389c;
+  background:#e8eefc;border-radius:10px;padding:4px 7px}
+.cs-body{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
+.cs-top{display:flex;align-items:baseline;gap:8px}
+.cs-name{font-size:13.5px;font-weight:700;line-height:1.4;overflow-wrap:anywhere;flex:1;min-width:0}
+.cs-date{font-size:10.5px;color:var(--solid-ink-3);flex:0 0 auto}
+.cs-dx{font-size:12px;color:var(--solid-ink-2);line-height:1.5;overflow-wrap:anywhere}
+.cs-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:3px}
+.cs-chip{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;
+  background:#f1f5f9;color:#475569;border:1px solid #e2e8f0;white-space:nowrap}
+.cs-chip.cs-line{background:#fef3e2;color:#8a4a00;border-color:#f7dfb9}
+.cs-chip.cs-feed{background:#eaf7ef;color:#1d6b3f;border-color:#cfe9d9}
+.cs-chip.cs-phy{background:#eef2ff;color:#3730a3;border-color:#dbe1fb}
+.cs-empty{font-size:11.5px;color:var(--solid-ink-3);font-weight:600}
+.cs-err{color:#a41c1c;font-size:12px;font-weight:600;margin-bottom:10px}
+.cs-two{display:flex;gap:8px}
+.cs-two>div{flex:1;min-width:0}
+.cs-ta{resize:vertical;min-height:54px;font-family:inherit;line-height:1.6}
+.cs-picks{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+.cs-pick{font-size:11.5px;font-weight:700;padding:6px 11px;border-radius:999px;
+  background:#f1f5f9;color:#475569;border:1px solid #e2e8f0}
+.cs-pick.on{background:#26389c;color:#fff;border-color:#26389c}

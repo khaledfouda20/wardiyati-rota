@@ -55,7 +55,14 @@
     penBuilt: false,
     penQ: '',
     penMonth: '',
-    penDraft: null
+    penDraft: null,
+    cases: [],
+    casesLoaded: false,
+    casesBusy: false,
+    casesError: '',
+    casesPainted: false,
+    casesBy: '',
+    caseDraft: null
   };
 
   /* لا يوجد حفظ محلي: كل شيء يُحفظ في قاعدة البيانات على الخادم. */
@@ -6231,6 +6238,11 @@
       case 'pen-cancel': askCancelPen(id); break;
       case 'pen-cancel-yes': cancelPen(id); break;
       case 'remove-photo': removePhoto(); break;
+      case 'case-open': openCaseSheet(t.getAttribute('data-id') || ''); break;
+      case 'case-chip': pickCaseChip(type, key || ''); break;
+      case 'case-save': saveCase(); break;
+      case 'case-clear': clearCase(t.getAttribute('data-id') || ''); break;
+      case 'cases-reload': state.casesLoaded = false; state.casesBusy = false; state.casesError = ''; loadCases(); break;
       case 'go-wish': closeSheet(); setView('wish'); break;
     }
   });
@@ -6551,6 +6563,236 @@
     else at.style.setProperty('display', 'none', 'important');
   }
 
+  /* ---------- الحالات: مرضى الغرف ----------
+     وثيقة واحدة (cases/current) فيها كل الغرف كنص JSON: فتح التبويب = قراءة واحدة،
+     والحفظ = كتابة واحدة. لا شيء يُقرأ خارج هذا التبويب. */
+  var CASE_ROOMS = ['1401', '1402', '1403', '1404', '1405', '1406', '1407', '1408', '1409', '1410',
+    '1411', '1412', '1413', '1414', '1415', '1416', '1417', '1418', '1419', '1420'];
+  var CASE_LINES = ['كانيولا', 'CVL', 'تنفس صناعى', 'BLOOD', 'CT'];
+  var CASE_FEED = ['رضاعة', 'اعتيادي', 'NPO', 'رايل'];
+  var CASE_PHYSIO = ['صدر', 'صدر وعضلات'];
+
+  function canEditCases() { return state.role === 'head' || state.role === 'supervisor'; }
+  function casesList() { return Array.isArray(state.cases) ? state.cases : []; }
+  function caseOf(room) {
+    var l = casesList();
+    for (var i = 0; i < l.length; i++) if (l[i] && String(l[i].room) === String(room)) return l[i];
+    return null;
+  }
+  function caseDate(d) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d || ''));
+    return m ? (m[3] + '/' + m[2]) : esc(d || '');
+  }
+
+  function loadCases() {
+    var host = $('#view-cases');
+    if (state.casesLoaded) { renderCases(); return; }
+    if (host && !state.casesPainted) {
+      state.casesPainted = true;
+      host.innerHTML = '<div class="card card-tight"><div class="empty-state">جارٍ تحميل الحالات…</div></div>';
+    }
+    if (state.casesBusy) return;
+    state.casesBusy = true;
+    db.collection('cases').doc('current').get().then(function (doc) {
+      var list = [];
+      if (doc.exists) {
+        try { list = JSON.parse(doc.data().json || '[]'); } catch (e) { list = []; }
+        if (!Array.isArray(list)) list = [];
+        state.casesBy = doc.data().updatedByName || '';
+      }
+      state.cases = list;
+      state.casesLoaded = true;
+      state.casesBusy = false;
+      state.casesError = '';
+      renderCases();
+    }).catch(function (e) {
+      state.casesBusy = false;
+      state.casesLoaded = true;
+      state.cases = casesList();
+      state.casesError = 'تعذّر تحميل الحالات';
+      if (window.console) console.error(e);
+      renderCases();
+    });
+  }
+
+  function caseChips(c) {
+    var out = [];
+    String(c.lines || '').split(/[,،]/).forEach(function (s) {
+      s = s.trim();
+      if (s) out.push('<span class="cs-chip cs-line">' + esc(s) + '</span>');
+    });
+    if (c.feed) out.push('<span class="cs-chip cs-feed">' + esc(c.feed) + '</span>');
+    if (c.physio) out.push('<span class="cs-chip cs-phy">' + esc(c.physio) + '</span>');
+    return out.join('');
+  }
+
+  function renderCases() {
+    var host = $('#view-cases');
+    if (!host) return;
+    state.casesPainted = true;
+    var ed = canEditCases();
+    var filled = 0;
+    CASE_ROOMS.forEach(function (r) { if (caseOf(r)) filled++; });
+    var head = '<div class="card card-tight cs-head">' +
+      '<div class="chat-bar"><h2>الحالات</h2>' +
+        '<span class="cs-count num">' + filled + ' / ' + CASE_ROOMS.length + '</span>' +
+        '<button type="button" class="btn btn-ghost" style="min-height:32px;padding:0 11px;font-size:11.5px" data-action="cases-reload">تحديث</button>' +
+      '</div>' +
+      '<div class="small muted">' + (ed ? 'دوس على الغرفة لتعديل الحالة.' : 'حالات الغرف — للقراءة فقط.') +
+        (state.casesBy ? ' آخر تعديل: ' + esc(state.casesBy) + '.' : '') + '</div>' +
+      '</div>';
+    var rows = CASE_ROOMS.map(function (r) {
+      var c = caseOf(r);
+      if (!c) {
+        return '<div class="cs-row is-empty"' + (ed ? ' data-action="case-open" data-id="' + r + '"' : '') + '>' +
+          '<span class="cs-room num">' + r + '</span><span class="cs-empty">فاضي</span></div>';
+      }
+      var bits = '';
+      if (c.age) bits += '<span class="cs-chip">' + esc(c.age) + '</span>';
+      if (c.wt) bits += '<span class="cs-chip">' + esc(c.wt) + '</span>';
+      return '<div class="cs-row"' + (ed ? ' data-action="case-open" data-id="' + r + '"' : '') + '>' +
+        '<span class="cs-room num">' + r + '</span>' +
+        '<span class="cs-body">' +
+          '<span class="cs-top"><span class="cs-name">' + esc(c.name || '') + '</span>' +
+            (c.date ? '<span class="cs-date num">' + caseDate(c.date) + '</span>' : '') + '</span>' +
+          (c.dx ? '<span class="cs-dx">' + esc(c.dx) + '</span>' : '') +
+          '<span class="cs-chips">' + bits + caseChips(c) + '</span>' +
+        '</span></div>';
+    }).join('');
+    var err = state.casesError
+      ? '<div class="card card-tight cs-err">' + esc(state.casesError) +
+        ' <button type="button" class="btn btn-ghost" style="min-height:30px;padding:0 10px;font-size:11.5px" data-action="cases-reload">إعادة المحاولة</button></div>'
+      : '';
+    host.innerHTML = head + err + '<div class="cs-list">' + rows + '</div>';
+  }
+
+  function openCaseSheet(room) {
+    if (!canEditCases()) return;
+    var c = caseOf(room) || { room: room, name: '', dx: '', age: '', wt: '', date: '', lines: '', feed: '', physio: '' };
+    state.caseDraft = {
+      room: String(room), name: c.name || '', dx: c.dx || '', age: c.age || '', wt: c.wt || '',
+      date: c.date || '', lines: c.lines || '', feed: c.feed || '', physio: c.physio || ''
+    };
+    renderCaseSheet();
+  }
+
+  function casePickRow(field, list) {
+    var d = state.caseDraft || {};
+    var linesVal = String(d.lines || '');
+    return '<div class="cs-picks">' + list.map(function (v) {
+      var on = field === 'lines' ? linesVal.indexOf(v) >= 0 : d[field] === v;
+      return '<button type="button" class="cs-pick' + (on ? ' on' : '') + '" data-action="case-chip" data-type="' +
+        field + '" data-key="' + esc(v) + '">' + esc(v) + '</button>';
+    }).join('') + '</div>';
+  }
+
+  function renderCaseSheet() {
+    var d = state.caseDraft;
+    if (!d) return;
+    openSheet(sheetHead('غرفة ' + esc(d.room), 'اسم الحالة والتشخيص والملاحظات') +
+      '<label class="gate-lbl">اسم الحالة</label>' +
+      '<input class="gate-in" id="csName" type="text" value="' + esc(d.name) + '">' +
+      '<label class="gate-lbl">التشخيص</label>' +
+      '<textarea class="gate-in cs-ta" id="csDx" rows="2">' + esc(d.dx) + '</textarea>' +
+      '<div class="cs-two">' +
+        '<div><label class="gate-lbl">السن</label><input class="gate-in" id="csAge" type="text" value="' + esc(d.age) + '"></div>' +
+        '<div><label class="gate-lbl">الوزن</label><input class="gate-in" id="csWt" type="text" value="' + esc(d.wt) + '"></div>' +
+      '</div>' +
+      '<label class="gate-lbl">تاريخ الدخول</label>' +
+      '<input class="gate-in num" id="csDate" type="date" value="' + esc(d.date) + '">' +
+      '<label class="gate-lbl">ملاحظات (خطوط وأجهزة)</label>' + casePickRow('lines', CASE_LINES) +
+      '<input class="gate-in" id="csLines" type="text" value="' + esc(d.lines) + '" placeholder="كانيولا، CVL، تنفس صناعى…">' +
+      '<label class="gate-lbl">التغذية</label>' + casePickRow('feed', CASE_FEED) +
+      '<label class="gate-lbl">علاج طبيعي</label>' + casePickRow('physio', CASE_PHYSIO) +
+      '<button type="button" class="btn btn-primary btn-block" style="margin-top:14px" data-action="case-save">حفظ</button>' +
+      (caseOf(d.room) ? '<button type="button" class="btn btn-ghost btn-block" style="margin-top:8px" data-action="case-clear" data-id="' + esc(d.room) + '">إفراغ الغرفة</button>' : ''));
+    var li = $('#csLines');
+    if (li) li.addEventListener('input', function () { state.caseDraft.lines = this.value; syncCasePicks(); });
+  }
+
+  function syncCasePicks() {
+    var d = state.caseDraft;
+    if (!d) return;
+    var li = $('#csLines');
+    var linesVal = li ? li.value : String(d.lines || '');
+    $$('#sheet .cs-pick').forEach(function (b) {
+      var f = b.getAttribute('data-type'), v = b.getAttribute('data-key') || '';
+      var on = f === 'lines' ? linesVal.indexOf(v) >= 0 : (d[f] === v);
+      b.classList.toggle('on', on);
+    });
+  }
+
+  function pickCaseChip(field, v) {
+    var d = state.caseDraft;
+    if (!d) return;
+    if (field === 'lines') {
+      var li = $('#csLines');
+      var cur = li ? li.value : String(d.lines || '');
+      var parts = cur.split(/[,،]/).map(function (s) { return s.trim(); }).filter(Boolean);
+      var at = parts.indexOf(v);
+      if (at >= 0) parts.splice(at, 1); else parts.push(v);
+      d.lines = parts.join('، ');
+      if (li) li.value = d.lines;
+    } else {
+      d[field] = (d[field] === v) ? '' : v;
+    }
+    syncCasePicks();
+  }
+
+  function saveCase() {
+    var d = state.caseDraft;
+    if (!d) return;
+    if (!canEditCases()) { toast('التعديل للمشرفات وإدارة التمريض'); return; }
+    function val(sel, fallback) { var el = $(sel); return el ? String(el.value || '').trim() : String(fallback || ''); }
+    var entry = {
+      room: d.room,
+      name: val('#csName', d.name),
+      dx: val('#csDx', d.dx),
+      age: val('#csAge', d.age),
+      wt: val('#csWt', d.wt),
+      date: val('#csDate', d.date),
+      lines: val('#csLines', d.lines),
+      feed: d.feed || '',
+      physio: d.physio || ''
+    };
+    var empty = !entry.name && !entry.dx && !entry.age && !entry.wt && !entry.lines;
+    var list = casesList().slice();
+    var idx = -1;
+    for (var i = 0; i < list.length; i++) if (list[i] && String(list[i].room) === entry.room) idx = i;
+    if (empty) { if (idx >= 0) list.splice(idx, 1); }
+    else if (idx >= 0) list[idx] = entry; else list.push(entry);
+    list.sort(function (a, b) { return String(a.room).localeCompare(String(b.room)); });
+    writeCases(list, empty ? 'تم إفراغ الغرفة' : 'تم حفظ الحالة');
+  }
+
+  function clearCase(room) {
+    if (!canEditCases()) return;
+    var list = casesList().filter(function (c) { return c && String(c.room) !== String(room); });
+    writeCases(list, 'تم إفراغ الغرفة');
+  }
+
+  function writeCases(list, msg) {
+    var by = state.myName || '';
+    if (!by) { try { var me = nurseById(state.me); by = (me && me.name) || ''; } catch (e) { } }
+    db.collection('cases').doc('current').set({
+      json: JSON.stringify(list),
+      updatedAt: nowTs(),
+      updatedBy: state.uid,
+      updatedByName: by
+    }).then(function () {
+      state.cases = list;
+      state.casesLoaded = true;
+      state.casesError = '';
+      state.casesBy = by;
+      closeSheet();
+      renderCases();
+      toast(msg);
+    }).catch(function (e) {
+      if (window.console) console.error(e);
+      toast('تعذّر الحفظ — جرّب تاني');
+    });
+  }
+
   function render() {
     /* أي شهر خارج النافذة يُقرأ عند عرضه، أياً كانت الشاشة التي تعرضه */
     try {
@@ -6583,6 +6825,7 @@
     else if (state.view === 'dist') { renderDist(); }
     else if (state.view === 'wish') renderWish();
     else if (state.view === 'pen') renderPen();
+    else if (state.view === 'cases') loadCases();
 
     var tabView = state.view;
     if (tabView === 'calendar' || tabView === 'wish' || tabView === 'dept' || tabView === 'swap') tabView = 'home';
