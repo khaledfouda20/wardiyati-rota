@@ -802,9 +802,20 @@
       '<span class="sec-note"><span class="mscroll-hint">اسحب ←</span> · لكل شفت على حدة</span></div>' +
       groups + '</div>';
   }
-  /* اشتراك شهر واحد على توزيعات المساعدين — للشارت فقط */
+  /* اشتراك شهر واحد على توزيعات المساعدين — للشارت فقط.
+     يشتغل لمسؤول المساعدين والمساعدين ورئيس التمريض والمشرفين بس:
+     التمريض العادي مش بيعرض لهم أي حاجة من توزيع المساعدين، فالاشتراك كان قرايات على الفاضي. */
   var assistSub = { unsub: null, from: '' };
+  function assistMonthWanted() {
+    var r = state.role;
+    return r === 'asup' || r === 'assistant' || r === 'head' || r === 'supervisor';
+  }
   function subscribeAssistMonth(force) {
+    if (!assistMonthWanted()) {
+      if (assistSub.unsub) { try { assistSub.unsub(); } catch (e0) { } assistSub.unsub = null; }
+      assistSub.from = '';
+      return;
+    }
     var mi = monthInfo(), mdays = monthDays();
     var from = H.key(mi.y, mi.m, 1), to = H.key(mi.y, mi.m, mdays);
     if (!force && assistSub.unsub && assistSub.from === from) return;
