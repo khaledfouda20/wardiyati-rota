@@ -476,6 +476,95 @@
       (editable ? '' : '<div class="small muted" style="margin-top:8px">تسجيل الغياب لإدارة التمريض والإشراف.</div>'));
   }
 
+  /* ---------- الإذن: ٣ في الشهر للشخص الواحد ---------- */
+  var PERMIT_CAP = 3;
+  function permitMonthOf(k) { return String(k || '').slice(0, 7); }
+  function permitsOf(nurseId, mk) {
+    return (state.permits || []).filter(function (p) {
+      return p && p.nurseId === nurseId && permitMonthOf(p.dateKey) === mk;
+    }).sort(function (a, b) { return a.dateKey < b.dateKey ? 1 : -1; });
+  }
+  function permitCount(nurseId, mk) { return permitsOf(nurseId, mk).length; }
+  function canPermit() { return state.role === 'head' || state.role === 'supervisor'; }
+  function loadPermits(mk) {
+    if (!mk) return;
+    if (state.permitsMonth === mk && state.permitsLoaded) return;
+    state.permitsMonth = mk;
+    state.permitsLoaded = true;
+    var q = canPermit()
+      ? db.collection('permits').where('month', '==', mk).limit(300)
+      : db.collection('permits').where('nurseId', '==', state.me).limit(50);
+    q.get().then(function (snap) {
+      var out = [];
+      snap.forEach(function (d) { var v = d.data() || {}; v.id = d.id; out.push(v); });
+      if (!canPermit()) {
+        out = out.filter(function (p) { return permitMonthOf(p.dateKey) === mk; });
+      }
+      state.permits = out;
+      if (state.view === 'dist') renderDist();
+    }).catch(function (e) {
+      state.permitsLoaded = false;
+      if (window.console) console.error(e);
+    });
+  }
+  function addPermit(nurseId, k) {
+    var mk = permitMonthOf(k);
+    if (!canPermit()) { toast('تسجيل الإذن لإدارة التمريض والإشراف'); return Promise.resolve(); }
+    if (isLocked(k)) { toast('يوم منتهٍ — لا يمكن التعديل فيه'); return Promise.resolve(); }
+    var have = permitCount(nurseId, mk);
+    var nm = distNurseName(nurseId).split(' ').slice(0, 2).join(' ');
+    if (have >= PERMIT_CAP) {
+      toast(nm + ' خد الإذونات التلاتة بتوع الشهر ده (' + PERMIT_CAP + ' من ' + PERMIT_CAP + ') — مش هينفع نضيف رابع');
+      return Promise.resolve();
+    }
+    var who = nurseById(state.me) || {};
+    var doc = {
+      nurseId: nurseId, dateKey: k, month: mk,
+      at: nowTs(), by: state.me, byName: who.name || ''
+    };
+    return db.collection('permits').add(doc).then(function (ref) {
+      state.permits = (state.permits || []).concat([Object.assign({ id: ref.id }, doc)]);
+      logChange('permit', 'إذن ' + k + ' — ' + distNurseName(nurseId) + ' (' + (have + 1) + ' من ' + PERMIT_CAP + ')', { day: k });
+      renderDist();
+      toast('سُجّل إذن ' + nm + ' — ' + (have + 1) + ' من ' + PERMIT_CAP + ' الشهر ده');
+    }).catch(function (e) {
+      if (window.console) console.error(e);
+      toast(e && e.code === 'permission-denied' ? 'مش مسموح بتسجيل الإذن' : 'تعذّر الحفظ');
+    });
+  }
+  function removePermit(id, nurseId, k) {
+    if (!canPermit()) return Promise.resolve();
+    return db.collection('permits').doc(id).delete().then(function () {
+      state.permits = (state.permits || []).filter(function (p) { return p.id !== id; });
+      logChange('permit', 'حذف إذن ' + (k || '') + ' — ' + distNurseName(nurseId), { day: k || '' });
+      renderDist();
+      toast('اتحذف الإذن');
+    }).catch(function (e) {
+      if (window.console) console.error(e);
+      toast('تعذّر الحذف');
+    });
+  }
+  function openPermitSheet(nurseId, k) {
+    var mk = permitMonthOf(k);
+    var list = permitsOf(nurseId, mk);
+    var nm = distNurseName(nurseId).split(' ').slice(0, 2).join(' ');
+    var full = list.length >= PERMIT_CAP;
+    var rows = list.map(function (p) {
+      return '<div class="pick-row permit-row">' +
+        '<span class="pick-main"><span class="pick-t">' + esc(fmtShort(p.dateKey)) + '</span>' +
+        '<span class="pick-s">' + esc(p.byName || '') + '</span></span>' +
+        '<button type="button" class="btn btn-ghost" style="min-height:32px;padding:0 10px;font-size:11.5px" data-action="permit-del" data-id="' + esc(p.id) + '" data-nurse="' + esc(nurseId) + '" data-key="' + esc(k) + '">حذف</button>' +
+        '</div>';
+    }).join('');
+    openSheet(sheetHead('إذن · ' + nm, fmtShort(k) + ' · الشهر ' + mk) +
+      '<div class="permit-head"><span class="permit-big num">' + list.length + '</span>' +
+        '<span class="permit-of">من <span class="num">' + PERMIT_CAP + '</span> إذونات الشهر</span></div>' +
+      (full
+        ? '<div class="permit-full">' + esc(nm) + ' خد الإذونات التلاتة بتوع الشهر ده (' + PERMIT_CAP + ' من ' + PERMIT_CAP + '). لو لازم تضيف، احذف إذن قديم الأول.</div>'
+        : '<button type="button" class="btn btn-primary btn-block" style="margin:8px 0 10px" data-action="permit-add" data-nurse="' + esc(nurseId) + '" data-key="' + esc(k) + '">تسجيل إذن يوم ' + esc(fmtShort(k)) + '</button>') +
+      (rows || '<div class="dist-empty">مفيش إذونات مسجّلة الشهر ده.</div>'));
+  }
+
   /* ---------- النايت: مين بيستلم منه حالات اللونج ---------- */
   function nightFromOf(k, id) {
     if (!id) return '';
@@ -826,7 +915,8 @@
       '</div>' +
       '<div class="card"><div class="sec-head"><span class="sec-title">شفتك</span></div>' + shiftHTML + '</div>' +
       '<div class="card"><div class="sec-head"><span class="sec-title">مكانك اليوم</span></div>' +
-        '<div class="c-cases">' + placeHTML + '</div></div>' +
+        '<div class="c-cases">' + placeHTML + '</div>' +
+        '<div class="permit-line">إذونات الشهر: <b class="num">' + permitCount(state.me, permitMonthOf(k)) + '</b> من <b class="num">' + PERMIT_CAP + '</b></div></div>' +
       '<div class="card ro-card">' +
         '<div class="sec-head"><span class="sec-title">توزيعة اليوم</span>' +
         '<span class="sec-note">للقراءة فقط · <span class="num">' + filledRooms + '</span> من <span class="num">' + DIST_ROOMS.length + '</span> غرفة</span></div>' +
@@ -895,6 +985,7 @@
 
   function renderDist() {
     var k = distKey();
+    loadPermits(permitMonthOf(k));
     if (state.role !== 'head' && state.role !== 'supervisor') { renderDistMine(k); return; }
     syncAssistWishes(monthKeyOf(monthInfo().y, monthInfo().m));
     if (k && k.length >= 7) syncAssistWishes(k.slice(0, 7));
@@ -935,7 +1026,11 @@
       return '<tr' + (rowCls ? ' class="' + rowCls + '"' : '') + '>' +
         '<td class="c-name">' + esc(distNurseName(r.id)) + (mine ? ' <span class="dist-you">أنت</span>' : '') +
           (absent ? ' <span class="absent-tag">غايب</span>' : '') + '</td>' +
-        '<td><span class="dist-code c-' + esc(r.code) + '" style="width:30px;height:30px;font-size:11px">' + esc(r.code) + '</span></td>' +
+        '<td><span class="dist-code c-' + esc(r.code) + '" style="width:30px;height:30px;font-size:11px">' + esc(r.code) + '</span>' +
+          (function () {
+            var pc = permitCount(r.id, permitMonthOf(k));
+            return '<button type="button" class="permit-chip' + (pc ? ' on' : '') + '" data-action="permit-open" data-nurse="' + esc(r.id) + '" data-key="' + esc(k) + '" title="إذونات الشهر">إذن <span class="num">' + pc + '</span>/<span class="num">' + PERMIT_CAP + '</span></button>';
+          })() + '</td>' +
         '<td><div class="c-cases">' + (chips.length ? chips.join('') : '<span class="dist-empty">—</span>') + '</div></td>' +
         (canEdit ? '<td>' + (nightOnly ? '' : '<button type="button" class="dist-edit" data-action="dist-edit" data-key="' + esc(r.id) + '">تعديل</button>') + '</td>' : '') +
         '</tr>';
@@ -976,11 +1071,13 @@
       SLOT_LIST.forEach(function (slot) {
         if (slotHas(rooms[slot], r.id)) chips.push(slot);
       });
+      var pcP = permitCount(r.id, permitMonthOf(k));
       if (r.code === 'N') {
         var nfP = nightFromOf(k, r.id);
         chips.push('يستلم من: ' + (nfP ? distNurseName(nfP) : '—'));
       }
-      return { name: distNurseName(r.id) + (absPrint.indexOf(r.id) >= 0 ? ' (غايب)' : ''), code: r.code, chips: chips };
+      return { name: distNurseName(r.id) + (absPrint.indexOf(r.id) >= 0 ? ' (غايب)' : '') +
+        (pcP ? ' (إذن ' + pcP + ')' : ''), code: r.code, chips: chips };
     });
     var body = rows.map(function (r) {
       return '<tr><td>' + esc(r.name) + '</td><td class="c">' + esc(r.code) + '</td><td>' +
@@ -5950,6 +6047,20 @@
         var ak = t.getAttribute('data-key') || distKey();
         var an = t.getAttribute('data-nurse') || '';
         toggleAbsent(ak, an).then(function () { openAbsentSheet(ak); });
+        break;
+      }
+      case 'permit-open': openPermitSheet(t.getAttribute('data-nurse') || '', t.getAttribute('data-key') || distKey()); break;
+      case 'permit-add': {
+        var pn = t.getAttribute('data-nurse') || '';
+        var pk = t.getAttribute('data-key') || distKey();
+        addPermit(pn, pk).then(function () { openPermitSheet(pn, pk); });
+        break;
+      }
+      case 'permit-del': {
+        var pd = t.getAttribute('data-id') || '';
+        var pn2 = t.getAttribute('data-nurse') || '';
+        var pk2 = t.getAttribute('data-key') || distKey();
+        removePermit(pd, pn2, pk2).then(function () { openPermitSheet(pn2, pk2); });
         break;
       }
       case 'slot-take': { saveRoom(t.getAttribute('data-slot') || '', t.getAttribute('data-nurse') || '', undefined); break; }
