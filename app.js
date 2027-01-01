@@ -228,6 +228,23 @@
     for (var i = 0; i < ORDER.length; i++) if ((day[ORDER[i]] || []).indexOf(nurseId) !== -1) out.push(ORDER[i]);
     return out;
   }
+  /* الشفت الأساسي بيتعرض في الخانة؛ أي شفت تاني لنفس الشخص (صباحي/ضهر مع Long مثلاً)
+     كان بيختفي من التوزيعة لأن الصف بيتكرر مرة واحدة بس. بيظهر هنا كشيب صغير. */
+  var CODE_OF = { day: 'L', night: 'N', morning: 'M', afternoon: 'A' };
+  function extraShiftHTML(k, r) {
+    var ts = shiftsOn(k, r.id);
+    var shown = {};
+    if (r.code === '24') { shown.day = 1; shown.night = 1; }
+    else if (CODE_OF.day === r.code) shown.day = 1;
+    else if (CODE_OF.night === r.code) shown.night = 1;
+    else if (CODE_OF.morning === r.code) shown.morning = 1;
+    else if (CODE_OF.afternoon === r.code) shown.afternoon = 1;
+    var extra = ts.filter(function (t) { return !shown[t]; });
+    if (!extra.length) return '';
+    return extra.map(function (t) {
+      return '<span class="dist-more c-' + CODE_OF[t] + '" title="' + esc(SH[t].label) + '">' + esc(SH[t].short) + '</span>';
+    }).join('');
+  }
   /* شفت العضو في شاشته الشخصية. المساعدون ومشرفة المساعدين شفتهم في توزيع المساعدين
      (dists.assist) لا في مصفوفات التمريض، فكان حسابهم يظهر بلا شفتات. */
   function assistShiftsOf(k, id) {
@@ -1045,7 +1062,7 @@
       return '<tr' + (rowCls ? ' class="' + rowCls + '"' : '') + '>' +
         '<td class="c-name">' + esc(distNurseName(r.id)) + (mine ? ' <span class="dist-you">أنت</span>' : '') +
           (absent ? ' <span class="absent-tag">غايب</span>' : '') + '</td>' +
-        '<td><span class="dist-code c-' + esc(r.code) + '" style="width:30px;height:30px;font-size:11px">' + esc(r.code) + '</span>' +
+        '<td><span class="dist-codes"><span class="dist-code c-' + esc(r.code) + '" style="width:30px;height:30px;font-size:11px">' + esc(r.code) + '</span>' + extraShiftHTML(k, r) + '</span>' +
           (function () {
             var pc = permitCount(r.id, permitMonthOf(k));
             return '<button type="button" class="permit-chip' + (pc ? ' on' : '') + '" data-action="permit-open" data-nurse="' + esc(r.id) + '" data-key="' + esc(k) + '" title="إذونات الشهر">إذن <span class="num">' + pc + '</span>/<span class="num">' + PERMIT_CAP + '</span></button>';

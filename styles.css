@@ -4582,3 +4582,12 @@ html[data-theme="dark"] .cs-mv-warn-t,html[data-theme="dark"] .cs-mv-warn-s{colo
 .cs-mv-top{display:flex;justify-content:flex-start;margin:0 0 10px}
 .cs-mv-btn{background:#eef2ff;border-color:#dbe1fb;color:#26389c;font-weight:800}
 html[data-theme="dark"] .cs-mv-btn{background:rgba(120,140,255,.16);border-color:rgba(120,140,255,.32);color:#c7d2ff}
+
+/* ---------- التوزيعة: شفت تاني لنفس الشخص (صباحي/ضهر مع Long) ---------- */
+.dist-codes{display:inline-flex;align-items:center;gap:3px;flex-wrap:nowrap;vertical-align:middle}
+.dist-more{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;border-radius:999px;
+  font-size:8.5px;font-weight:800;color:#fff;flex:0 0 auto}
+.dist-more.c-L{background:#0f766e}
+.dist-more.c-N{background:#1e3a5f}
+.dist-more.c-M{background:#0891b2}
+.dist-more.c-A{background:#c2410c}
