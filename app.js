@@ -2877,7 +2877,8 @@
     var day = dayOf(sel);
     var aq = (state.adminQ || '').trim().toLowerCase();
     var wkH = adminWeekHours(sel);
-    var blocksFor = (state.role === 'supervisor') ? ['day', 'night'] : ORDER;
+    /* الأربع شفتات للكل: المشرفة كانت بتشوف Long وNight بس، فماكانتش تقدر تضيف صباحي أو ضهر */
+    var blocksFor = ORDER;
     var matchN = function (n) {
       if (!aq) return true;
       return n.name.indexOf(aq) !== -1 || String(n.code || '').toLowerCase().indexOf(aq) !== -1;

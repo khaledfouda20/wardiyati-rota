@@ -148,11 +148,15 @@ service cloud.firestore {
       /* supervisor removes exactly one nurse from one shift on an unlocked day: shift arrays only, no add, no other field */
   function supervisorRemove() {
     return isSupervisor()
-      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['day', 'night', 'updatedAt', 'updatedBy'])
+      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['day', 'night', 'morning', 'afternoon', 'updatedAt', 'updatedBy'])
       && resource.data.day.toSet().hasAll(request.resource.data.day.toSet())
       && resource.data.night.toSet().hasAll(request.resource.data.night.toSet())
+      && resource.data.get('morning', []).toSet().hasAll(request.resource.data.get('morning', []).toSet())
+      && resource.data.get('afternoon', []).toSet().hasAll(request.resource.data.get('afternoon', []).toSet())
       && (resource.data.day.toSet().difference(request.resource.data.day.toSet()).size()
-        + resource.data.night.toSet().difference(request.resource.data.night.toSet()).size()) == 1;
+        + resource.data.night.toSet().difference(request.resource.data.night.toSet()).size()
+        + resource.data.get('morning', []).toSet().difference(request.resource.data.get('morning', []).toSet()).size()
+        + resource.data.get('afternoon', []).toSet().difference(request.resource.data.get('afternoon', []).toSet()).size()) == 1;
   }
   /* مشرفة الشفت: حقل واحد فقط (نهاري أو ليلي)، لمشرفة أو رئيسة، وقيمته مشرفة موجودة أو فراغ */
   function shiftDuty() {
@@ -169,11 +173,15 @@ service cloud.firestore {
   }
 function supervisorAppend() {
       return isSupervisor()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['day', 'night', 'updatedAt', 'updatedBy'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['day', 'night', 'morning', 'afternoon', 'updatedAt', 'updatedBy'])
         && request.resource.data.day.toSet().hasAll(resource.data.day.toSet())
         && request.resource.data.night.toSet().hasAll(resource.data.night.toSet())
+        && request.resource.data.get('morning', []).toSet().hasAll(resource.data.get('morning', []).toSet())
+        && request.resource.data.get('afternoon', []).toSet().hasAll(resource.data.get('afternoon', []).toSet())
         && request.resource.data.day.size() <= resource.data.day.size() + 1
-        && request.resource.data.night.size() <= resource.data.night.size() + 1;
+        && request.resource.data.night.size() <= resource.data.night.size() + 1
+        && request.resource.data.get('morning', []).size() <= resource.data.get('morning', []).size() + 1
+        && request.resource.data.get('afternoon', []).size() <= resource.data.get('afternoon', []).size() + 1;
     }
 
     /* ---- تبديل الشفتات ----
