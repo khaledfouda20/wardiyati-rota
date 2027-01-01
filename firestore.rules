@@ -200,19 +200,30 @@ function supervisorAppend() {
         && s.approvedBy is string
         && s.approvedAt is timestamp;
     }
-    /* الجدول يتغيّر فقط لتبديل معتمد، وبمقدار ممرضتين فقط في الورديتين */
+    /* الجدول يتغيّر فقط لتبديل أو تسليم معتمد، وبمقدار ممرضتين فقط في الوردية.
+       التسليم طرف واحد: الشفت ينتقل للزميل ومفيش شفت راجع، فمفيش يوم تاني في الطلب. */
+    function swapOtherArrays(req, res, s) {
+      let ids = [s.requesterId, s.targetId];
+      return req.get('morning', res.get('morning', [])).removeAll(ids).toSet()
+               == res.get('morning', []).removeAll(ids).toSet()
+          && req.get('afternoon', res.get('afternoon', [])).removeAll(ids).toSet()
+               == res.get('afternoon', []).removeAll(ids).toSet();
+    }
     function swapApplies(dateKey) {
       let s = get(/databases/$(database)/documents/swaps/$(request.resource.data.appliedSwap)).data;
+      let give = s.get('type', 'swap') == 'give';
       return request.resource.data.appliedSwap is string
         && swapApproved(s)
         && (s.requesterUid == request.auth.uid || s.targetUid == request.auth.uid
             || isSupervisor() || isHead())
-        && (s.from.dateKey == dateKey || s.to.dateKey == dateKey)
+        && (s.from.dateKey == dateKey
+            || (!give && s.get('to', {}).get('dateKey', '') == dateKey))
         && request.resource.data.status == resource.data.status
         && request.resource.data.day.removeAll([s.requesterId, s.targetId]).toSet()
              == resource.data.day.removeAll([s.requesterId, s.targetId]).toSet()
         && request.resource.data.night.removeAll([s.requesterId, s.targetId]).toSet()
-             == resource.data.night.removeAll([s.requesterId, s.targetId]).toSet();
+             == resource.data.night.removeAll([s.requesterId, s.targetId]).toSet()
+        && swapOtherArrays(request.resource.data, resource.data, s);
     }
 
     /* طلبات التبديل: تُنشأ من صاحبتها، تقبلها الطرف الآخر، وتعتمدها المشرفة أو الرئيسة */
@@ -239,6 +250,21 @@ function supervisorAppend() {
         && request.resource.data.from.nurseId == request.resource.data.requesterId
         && request.resource.data.to.nurseId == request.resource.data.targetId;
 
+      /* ---- إنشاء طلب تسليم شفت: لصاحبة الشفت، لزميلة لها حساب، وبلا شفت مقابل ---- */
+      allow create: if signedIn()
+        && request.resource.data.type == 'give'
+        && request.resource.data.requesterUid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.applied == false
+        && request.resource.data.requesterId is string
+        && request.resource.data.targetId is string
+        && request.resource.data.requesterId != request.resource.data.targetId
+        && staffHasAccount(request.resource.data.requesterId)
+        && staffHasAccount(request.resource.data.targetId)
+        && staffDoc(request.resource.data.requesterId).uid == request.auth.uid
+        && request.resource.data.targetUid == staffDoc(request.resource.data.targetId).uid
+        && request.resource.data.from.nurseId == request.resource.data.requesterId;
+
       /* ---- إنشاء طلب إلغاء شفت: لصاحبة الشفت فقط، بلا طرف ثانٍ ---- */
       allow create: if signedIn()
         && request.resource.data.type == 'cancel'
@@ -257,7 +283,7 @@ function supervisorAppend() {
         && request.resource.data.requesterUid == resource.data.requesterUid
         && request.resource.data.targetUid == resource.data.targetUid
         && request.resource.data.from == resource.data.from
-        && (resource.data.get('type', 'swap') == 'cancel' || request.resource.data.to == resource.data.to)
+        && (resource.data.get('type', 'swap') in ['cancel', 'give'] || request.resource.data.to == resource.data.to)
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['status', 'resolvedAt', 'applied', 'appliedAt', 'acceptedBy'])
         && (
@@ -282,7 +308,7 @@ function supervisorAppend() {
         && request.resource.data.requesterUid == resource.data.requesterUid
         && request.resource.data.targetUid == resource.data.targetUid
         && request.resource.data.from == resource.data.from
-        && (resource.data.get('type', 'swap') == 'cancel' || request.resource.data.to == resource.data.to)
+        && (resource.data.get('type', 'swap') in ['cancel', 'give'] || request.resource.data.to == resource.data.to)
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['status', 'approvedBy', 'approvedAt', 'applied', 'appliedAt',
                        'resolvedAt', 'decidedBy', 'decidedAt'])

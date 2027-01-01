@@ -3213,15 +3213,16 @@
     var cards = list.map(function (s) {
       if (s.type === 'cancel') return cancelCard(s);
       var req = nurseById(s.requesterId), tgt = nurseById(s.targetId);
+      var isGive = s.type === 'give' || !s.to;
       var label = s.status === 'accepted' ? 'بانتظار اعتماد الإشراف'
-        : s.status === 'approved' ? (s.applied ? 'تم التبديل' : 'معتمد — بانتظار التطبيق')
+        : s.status === 'approved' ? (s.applied ? (isGive ? 'تم التسليم' : 'تم التبديل') : 'معتمد — بانتظار التطبيق')
         : ({ pending: 'بانتظار موافقة العضو', declined: 'مرفوض', cancelled: 'ملغى' }[s.status] || s.status);
       var actions = '';
       if (s.status === 'pending') {
         if (s.targetId === me) {
           actions = '<div class="req-actions">' +
             '<button type="button" class="btn btn-ghost" data-action="req-decline" data-id="' + s.id + '">رفض</button>' +
-            '<button type="button" class="btn btn-primary" data-action="req-accept" data-id="' + s.id + '">قبول التبديل</button>' +
+            '<button type="button" class="btn btn-primary" data-action="req-accept" data-id="' + s.id + '">' + (isGive ? 'قبول التسليم' : 'قبول التبديل') + '</button>' +
             '</div>';
         } else if (s.requesterId === me) {
           actions = '<div class="req-actions">' +
@@ -3231,7 +3232,7 @@
       } else if (s.status === 'accepted' && !s.applied) {
         if ((state.role === 'head' || state.role === 'supervisor') && s.requesterId !== me && s.targetId !== me) {
           actions = '<div class="req-actions">' +
-            '<button type="button" class="btn btn-primary btn-block" data-action="req-approve" data-id="' + s.id + '">اعتماد التبديل على الجدول</button>' +
+            '<button type="button" class="btn btn-primary btn-block" data-action="req-approve" data-id="' + s.id + '">' + (isGive ? 'اعتماد التسليم على الجدول' : 'اعتماد التبديل على الجدول') + '</button>' +
             '</div>';
         } else if (s.requesterId === me || s.targetId === me) {
           actions = '<div class="small muted" style="margin:0 0 8px">مستني اعتماد الإشراف — الجدول ما اتغيّرش لسه.</div>' +
@@ -3244,7 +3245,7 @@
       } else if (s.status === 'approved' && !s.applied) {
         if (state.role === 'head' || state.role === 'supervisor') {
           actions = '<div class="req-actions">' +
-            '<button type="button" class="btn btn-primary btn-block" data-action="req-apply" data-id="' + s.id + '">تطبيق التبديل المعتمد على الجدول</button>' +
+            '<button type="button" class="btn btn-primary btn-block" data-action="req-apply" data-id="' + s.id + '">' + (isGive ? 'تطبيق التسليم المعتمد على الجدول' : 'تطبيق التبديل المعتمد على الجدول') + '</button>' +
             '</div>';
         } else {
           actions = '<div class="small muted" style="margin-top:8px">التبديل معتمد — مستني التطبيق على الجدول.</div>';
@@ -3258,8 +3259,11 @@
         '</div>' +
         '<div class="swap-pair">' +
           '<div class="swap-side"><div class="ss-name">شفت ' + esc(req.name.split(' ')[0]) + '</div>' + slotLabel(s.from) + '</div>' +
-          '<div class="swap-arrow" aria-hidden="true">⇄</div>' +
-          '<div class="swap-side"><div class="ss-name">شفت ' + esc(tgt.name.split(' ')[0]) + '</div>' + slotLabel(s.to) + '</div>' +
+          '<div class="swap-arrow" aria-hidden="true">' + (isGive ? '→' : '⇄') + '</div>' +
+          (isGive
+            ? '<div class="swap-side"><div class="ss-name">تسليم لـ ' + esc(tgt.name.split(' ')[0]) + '</div>' +
+              '<div class="small muted">مفيش شفت مقابل — الشفت بيبقى له لوحده</div></div>'
+            : '<div class="swap-side"><div class="ss-name">شفت ' + esc(tgt.name.split(' ')[0]) + '</div>' + slotLabel(s.to) + '</div>') +
         '</div>' +
         (s.note ? '<div class="req-note">' + esc(s.note) + '</div>' : '') +
         actions +
@@ -3270,8 +3274,8 @@
       '<div class="card card-tight" style="margin-bottom:10px">' +
         '<div class="sec-head"><span class="sec-title">طلبات التبديل</span>' +
         '<span class="sec-note">' + (pendingFor(me).length + (state.role === 'head' ? pendingCancelsAll().length : 0)) + ' بانتظارك</span></div>' +
-        '<p class="small muted" style="margin:0 2px 10px">الطلب يذهب إلى عضو واحد من نفس نوع شفتك. لو وافقت، يروح للاعتماد من مشرفة أو رئيسة القسم، والجدول ما بيتغيّرش غير بعد الاعتماد. ' +
-          'التبديل يُرفض تلقائياً إذا كان سيضع أي من الطرفين في شفتين في اليوم نفسه أو بعد نوبة ليلية.</p>' +
+        '<p class="small muted" style="margin:0 2px 10px">الطلب يذهب إلى عضو واحد. التبديل ممكن يكون شفت قصاد شفت، أو تسليم: زميل مالوش شفت في اليوم ده يستلم شفتك من غير ما يديك حاجة. ' +
+          'في الحالتين لازم يقبل الزميل الأول، وبعدها تعتمده المشرفة أو رئيسة القسم، والجدول ما بيتغيّرش غير بعد الاعتماد.</p>' +
         '<button type="button" class="btn btn-primary btn-block" data-action="start-swap">+ طلب تبديل جديد</button>' +
       '</div>' +
       (cards || '<div class="empty-state"><b>لا توجد طلبات بعد</b>بدء طلب تبديل شفت مع أحد أعضاء الفريق</div>');
@@ -3822,15 +3826,21 @@
 
     if (w.step === 2) {
       if (!w.target) {
-        var others = D.STAFF.filter(function (n) { return n.id !== me && compatibleSlots(n.id, w.mine).length > 0; });
+        /* التبديل مش لازم يكون شفت قصاد شفت: زميل مالوش شفت في اليوم ده
+           يقدر يستلم شفتك من غير ما يديك حاجة (تسليم). */
+        var others = D.STAFF.filter(function (n) {
+          if (n.id === me) return false;
+          if (compatibleSlots(n.id, w.mine).length) return true;
+          return !shiftOf(w.mine.dateKey, n.id);
+        });
         body = '<div class="sec-head"><span class="sec-title">اختيار عضو الفريق</span><span class="sec-note">' + others.length + ' عضو</span></div>' +
           others.map(function (n) {
             var cnt = compatibleSlots(n.id, w.mine).length;
             return '<button type="button" class="pick-row" data-action="wiz-target" data-id="' + n.id + '">' +
               '<span class="id-av" style="width:32px;height:32px;flex:0 0 32px;font-size:12px">' + initials(n.name) + '</span>' +
               '<span class="pick-main"><span class="pick-t">' + esc(n.name) + '</span>' +
-              '<span class="pick-s">' + (cnt ? cnt + ' شفت قابل للتبديل' : 'لا يوجد شفت مناسب') + '</span></span>' +
-              '<span class="pick-chev">' + (cnt ? '›' : '') + '</span></button>';
+              '<span class="pick-s">' + (cnt ? cnt + ' شفت قابل للتبديل' : 'مفيش شفت في اليوم ده — يستلم شفتك') + '</span></span>' +
+              '<span class="pick-chev">›</span></button>';
           }).join('');
         nav = '<div class="wiz-nav"><button type="button" class="btn btn-ghost" data-action="wiz-back">السابق</button></div>';
       } else {
@@ -3861,7 +3871,9 @@
       body = '<div class="sec-head"><span class="sec-title">تأكيد الطلب</span></div>' +
         '<div class="summary">' +
           '<div class="row"><span>شفتك</span><b>' + fmtShort(w.mine.dateKey) + ' · ' + SH[w.mine.type].label + '</b></div>' +
-          '<div class="row"><span>شفت ' + esc(t2.name.split(' ')[0]) + '</span><b>' + fmtShort(w.theirs.dateKey) + ' · ' + SH[w.theirs.type].label + '</b></div>' +
+          (w.give || !w.theirs
+            ? '<div class="row"><span>النوع</span><b>تسليم — ' + esc(t2.name.split(' ')[0]) + ' يستلم شفتك ومش بيديك شفت</b></div>'
+            : '<div class="row"><span>شفت ' + esc(t2.name.split(' ')[0]) + '</span><b>' + fmtShort(w.theirs.dateKey) + ' · ' + SH[w.theirs.type].label + '</b></div>') +
         '</div>' +
         '<label class="small muted" for="wizNote" style="display:block;margin-bottom:6px">سبب التبديل (اختياري)</label>' +
         '<textarea class="note" id="wizNote" placeholder="مثال: ظرف عائلي، موعد طبي…">' + esc(w.note) + '</textarea>' +
@@ -5831,45 +5843,40 @@
 
   /* نقل الشفتين في الجدول بعد قبول التبديل */
   function applySwapToDays(s) {
-    if (isLocked(s.from.dateKey) || isLocked(s.to.dateKey)) { toast('أحد اليومين منتهٍ ولا يمكن تعديله'); return Promise.reject({ code: 'day-locked' }); }
+    var give = s.type === 'give' || !s.to;
+    if (isLocked(s.from.dateKey) || (!give && isLocked(s.to.dateKey))) { toast('أحد اليومين منتهٍ ولا يمكن تعديله'); return Promise.reject({ code: 'day-locked' }); }
     var fromDay = state.assignments[s.from.dateKey] || H.emptyDay();
-    var toDay = state.assignments[s.to.dateKey] || H.emptyDay();
-    var nf = {
-      day: (fromDay.day || []).slice(),
-      night: (fromDay.night || []).slice()
-    };
-    var nt = {
-      day: (toDay.day || []).slice(),
-      night: (toDay.night || []).slice()
-    };
+    var nf = {};
+    ORDER.forEach(function (t) { nf[t] = (fromDay[t] || []).slice(); });
     var i = nf[s.from.type].indexOf(s.requesterId);
     if (i !== -1) nf[s.from.type].splice(i, 1);
     if (nf[s.from.type].indexOf(s.targetId) === -1) nf[s.from.type].push(s.targetId);
-    var j = nt[s.to.type].indexOf(s.targetId);
-    if (j !== -1) nt[s.to.type].splice(j, 1);
-    if (nt[s.to.type].indexOf(s.requesterId) === -1) nt[s.to.type].push(s.requesterId);
 
     var batch = db.batch();
-    batch.set(dayRef(s.from.dateKey), {
-      day: nf.day, night: nf.night,
-      status: state.dayStatus[s.from.dateKey] || 'published',
-      appliedSwap: s.id, updatedAt: nowTs(), updatedBy: state.uid
-    }, { merge: true });
-    batch.set(dayRef(s.to.dateKey), {
-      day: nt.day, night: nt.night,
-      status: state.dayStatus[s.to.dateKey] || 'published',
-      appliedSwap: s.id, updatedAt: nowTs(), updatedBy: state.uid
-    }, { merge: true });
+    var p1 = { status: state.dayStatus[s.from.dateKey] || 'published', appliedSwap: s.id, updatedAt: nowTs(), updatedBy: state.uid };
+    ORDER.forEach(function (t) { p1[t] = nf[t]; });
+    batch.set(dayRef(s.from.dateKey), p1, { merge: true });
+
+    if (!give) {
+      var toDay = state.assignments[s.to.dateKey] || H.emptyDay();
+      var nt = {};
+      ORDER.forEach(function (t) { nt[t] = (toDay[t] || []).slice(); });
+      var j = nt[s.to.type].indexOf(s.targetId);
+      if (j !== -1) nt[s.to.type].splice(j, 1);
+      if (nt[s.to.type].indexOf(s.requesterId) === -1) nt[s.to.type].push(s.requesterId);
+      var p2 = { status: state.dayStatus[s.to.dateKey] || 'published', appliedSwap: s.id, updatedAt: nowTs(), updatedBy: state.uid };
+      ORDER.forEach(function (t) { p2[t] = nt[t]; });
+      batch.set(dayRef(s.to.dateKey), p2, { merge: true });
+    }
     batch.update(db.collection(SWAPS).doc(s.id), { applied: true, appliedAt: nowTs() });
     return batch.commit();
   }
-
   function acceptSwap(id) {
     var s = null;
     for (var i = 0; i < state.swaps.length; i++) if (state.swaps[i].id === id) s = state.swaps[i];
     if (!s || s.status !== 'pending') return;
-    if (!H.canTake(state.assignments, s.targetId, s.from.dateKey, s.from.type, s.to) ||
-        !H.canTake(state.assignments, s.requesterId, s.to.dateKey, s.to.type, s.from)) {
+    if (!H.canTake(state.assignments, s.targetId, s.from.dateKey, s.from.type, s.to || null) ||
+        (s.to && !H.canTake(state.assignments, s.requesterId, s.to.dateKey, s.to.type, s.from))) {
       toast('لا يمكن التبديل: سيكون أحد الطرفين في شفتين في اليوم نفسه');
       return;
     }
@@ -5880,8 +5887,8 @@
     db.collection(SWAPS).doc(id).update({ status: 'accepted', resolvedAt: nowTs(), applied: false, acceptedBy: state.uid })
       .then(function () {
         try {
-          notifyReviewers('swap', 'تبديل بانتظار موافقتك · ' +
-            nurseById(s.requesterId).name.split(' ')[0] + ' ⇄ ' + nurseById(s.targetId).name.split(' ')[0] +
+          notifyReviewers('swap', (s.type === 'give' || !s.to ? 'تسليم شفت بانتظار موافقتك · ' : 'تبديل بانتظار موافقتك · ') +
+            nurseById(s.requesterId).name.split(' ')[0] + (s.type === 'give' || !s.to ? ' → ' : ' ⇄ ') + nurseById(s.targetId).name.split(' ')[0] +
             ' · ' + fmtShort(s.from.dateKey), s.from.dateKey);
         } catch (e) { }
         toast('تم القبول — الطلب اتحوّل للإدارة للموافقة');
@@ -5923,7 +5930,8 @@
     if (!s || s.status !== 'approved' || s.applied) return;
     /* اليوم المقفول: رسالة واضحة بدل رفض صامت */
     var lk = state.locks || {};
-    if (lk[s.from.dateKey] || lk[s.to.dateKey]) {
+    var giveR = s.type === 'give' || !s.to;
+    if (lk[s.from.dateKey] || (!giveR && lk[s.to.dateKey])) {
       var locked = lk[s.from.dateKey] ? s.from.dateKey : s.to.dateKey;
       toast('يوم ' + fmtShort(locked) + ' مقفول — افتح القفل الأول عشان تقدر تطبّق التبديل');
       return;
@@ -5954,30 +5962,34 @@
     var w = state.wiz;
     var noteEl = $('#wizNote');
     var note = noteEl ? noteEl.value.trim() : '';
-    if (!w || !w.mine || !w.theirs || !w.target) return;
+    if (!w || !w.mine || !w.target) return;
+    if (!w.theirs && !w.give) return;
     var tgt = nurseById(w.target);
     if (!tgt || !tgt.uid) { toast('العضو ده لسه مالوش حساب — مش هينفع يقبل الطلب. اختار حد تاني.'); return; }
     var btn = $('[data-action="wiz-send"]');
     if (btn) { btn.disabled = true; btn.textContent = 'جارٍ الإرسال…'; }
 
-    db.collection(SWAPS).add({
+    var give = !!w.give || !w.theirs;
+    var doc = {
+      type: give ? 'give' : 'swap',
       requesterId: state.me,
       targetId: w.target,
       requesterUid: state.uid,
       targetUid: tgt.uid || null,
       from: { nurseId: state.me, dateKey: w.mine.dateKey, type: w.mine.type },
-      to: { nurseId: w.target, dateKey: w.theirs.dateKey, type: w.theirs.type },
       note: note,
       status: 'pending',
       applied: false,
       createdAt: nowTs()
-    }).then(function () {
+    };
+    if (!give) doc.to = { nurseId: w.target, dateKey: w.theirs.dateKey, type: w.theirs.type };
+    db.collection(SWAPS).add(doc).then(function () {
       closeSheet();
       state.view = 'swap';
       render();
       window.scrollTo(0, 0);
       notifyUser(tgt.uid, 'swap',
-        'طلب تبديل من ' + nurseById(state.me).name.split(' ')[0] + ' · ' + fmtShort(w.mine.dateKey), w.mine.dateKey);
+        (give ? 'طلب تسليم شفت من ' : 'طلب تبديل من ') + nurseById(state.me).name.split(' ')[0] + ' · ' + fmtShort(w.mine.dateKey), w.mine.dateKey);
       toast('تم إرسال الطلب إلى ' + tgt.name.split(' ')[0]);
     }).catch(function (e) {
       if (btn) { btn.disabled = false; btn.textContent = 'إرسال الطلب'; }
@@ -6189,9 +6201,14 @@
         state.wiz.step = 2; state.wiz.target = null; state.wiz.theirs = null;
         renderWizard();
         break;
-      case 'wiz-target':
-        state.wiz.target = id; state.wiz.theirs = null; renderWizard();
+      case 'wiz-target': {
+        state.wiz.target = id;
+        state.wiz.theirs = null;
+        state.wiz.give = !compatibleSlots(id, state.wiz.mine).length;
+        if (state.wiz.give) state.wiz.step = 3;
+        renderWizard();
         break;
+      }
       case 'wiz-theirs':
         state.wiz.theirs = { nurseId: state.wiz.target, dateKey: key, type: type };
         state.wiz.step = 3; renderWizard();
