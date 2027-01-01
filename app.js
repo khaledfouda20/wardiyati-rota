@@ -6648,6 +6648,7 @@
           '<span class="cs-room num">' + r + '</span><span class="cs-empty">فاضي</span></div>';
       }
       var bits = '';
+      if (c.med) bits += '<span class="cs-chip cs-med">رقم ' + esc(c.med) + '</span>';
       if (c.age) bits += '<span class="cs-chip">' + esc(c.age) + '</span>';
       if (c.wt) bits += '<span class="cs-chip">' + esc(c.wt) + '</span>';
       return '<div class="cs-row"' + (ed ? ' data-action="case-open" data-id="' + r + '"' : '') + '>' +
@@ -6668,9 +6669,9 @@
 
   function openCaseSheet(room) {
     if (!canEditCases()) return;
-    var c = caseOf(room) || { room: room, name: '', dx: '', age: '', wt: '', date: '', lines: '', feed: '', physio: '' };
+    var c = caseOf(room) || { room: room, name: '', med: '', dx: '', age: '', wt: '', date: '', lines: '', feed: '', physio: '' };
     state.caseDraft = {
-      room: String(room), name: c.name || '', dx: c.dx || '', age: c.age || '', wt: c.wt || '',
+      room: String(room), name: c.name || '', med: c.med || '', dx: c.dx || '', age: c.age || '', wt: c.wt || '',
       date: c.date || '', lines: c.lines || '', feed: c.feed || '', physio: c.physio || ''
     };
     renderCaseSheet();
@@ -6692,6 +6693,8 @@
     openSheet(sheetHead('غرفة ' + esc(d.room), 'اسم الحالة والتشخيص والملاحظات') +
       '<label class="gate-lbl">اسم الحالة</label>' +
       '<input class="gate-in" id="csName" type="text" value="' + esc(d.name) + '">' +
+      '<label class="gate-lbl">الرقم الطبي</label>' +
+      '<input class="gate-in num" id="csMed" type="text" inputmode="numeric" value="' + esc(d.med) + '">' +
       '<label class="gate-lbl">التشخيص</label>' +
       '<textarea class="gate-in cs-ta" id="csDx" rows="2">' + esc(d.dx) + '</textarea>' +
       '<div class="cs-two">' +
@@ -6747,6 +6750,7 @@
     var entry = {
       room: d.room,
       name: val('#csName', d.name),
+      med: val('#csMed', d.med),
       dx: val('#csDx', d.dx),
       age: val('#csAge', d.age),
       wt: val('#csWt', d.wt),
@@ -6755,7 +6759,7 @@
       feed: d.feed || '',
       physio: d.physio || ''
     };
-    var empty = !entry.name && !entry.dx && !entry.age && !entry.wt && !entry.lines;
+    var empty = !entry.name && !entry.med && !entry.dx && !entry.age && !entry.wt && !entry.lines;
     var list = casesList().slice();
     var idx = -1;
     for (var i = 0; i < list.length; i++) if (list[i] && String(list[i].room) === entry.room) idx = i;

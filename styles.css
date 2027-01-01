@@ -4545,6 +4545,7 @@ html[data-theme="dark"] .permit-full{background:rgba(248,113,113,.10);border-col
 .cs-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:3px}
 .cs-chip{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;
   background:#f1f5f9;color:#475569;border:1px solid #e2e8f0;white-space:nowrap}
+.cs-chip.cs-med{background:#eef2f7;color:#334155;border-color:#d7e0ea;font-weight:800}
 .cs-chip.cs-line{background:#fef3e2;color:#8a4a00;border-color:#f7dfb9}
 .cs-chip.cs-feed{background:#eaf7ef;color:#1d6b3f;border-color:#cfe9d9}
 .cs-chip.cs-phy{background:#eef2ff;color:#3730a3;border-color:#dbe1fb}
