@@ -4461,3 +4461,45 @@ html[data-theme="dark"] .absent-on .pick-t{color:#fca5a5}
 html[data-theme="dark"] .absent-banner{background:rgba(248,113,113,.10);border-color:rgba(248,113,113,.3)}
 html[data-theme="dark"] .absent-banner b{color:#fca5a5}
 html[data-theme="dark"] .absent-banner span{color:#fecaca}
+
+/* ---------- التوزيعة للقراءة فقط لكل الطاقم ---------- */
+.ro-card .ro-sub{font-size:11.5px;font-weight:800;color:#64748b;margin:14px 2px 7px}
+.ro-card .ro-sub:first-of-type{margin-top:2px}
+.ro-sub-absent{color:#b91c1c !important}
+html[data-theme="dark"] .ro-sub-absent{color:#fca5a5 !important}
+.ro-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.ro-grid-tasks{grid-template-columns:1fr}
+.ro-tile{display:flex;align-items:center;gap:7px;padding:8px 10px;border-radius:12px;
+  background:rgba(15,23,42,.035);border:1px solid rgba(15,23,42,.06);min-height:38px;min-width:0}
+.ro-tile.on{background:rgba(15,118,110,.08);border-color:rgba(15,118,110,.20)}
+.ro-tile.mine{background:rgba(59,91,219,.11);border-color:rgba(59,91,219,.32)}
+.ro-room{flex:0 0 auto;font-size:11.5px;font-weight:800;color:#0b5f58}
+.ro-tile:not(.on) .ro-room{color:#9aa7b8;font-weight:700}
+.ro-tile.mine .ro-room{color:#2c3f9e}
+.ro-name{flex:1 1 auto;min-width:0;font-size:12px;font-weight:600;color:#1f2a3d;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ro-tile:not(.on) .ro-name{color:#a9b4c2;font-weight:600}
+.ro-count{flex:0 0 auto;font-size:10px;font-weight:800;color:#0b5f58;background:rgba(15,118,110,.14);border-radius:999px;padding:1px 6px}
+.ro-tile.ro-night{gap:8px;background:rgba(30,58,95,.05);border-color:rgba(30,58,95,.12)}
+.ro-tile.ro-night .ro-who{flex:0 1 auto;color:#1f2a3d;font-weight:800}
+.ro-tile.ro-night .ro-arrow{flex:0 0 auto;font-size:10.5px;font-weight:700;color:#7c8ba1}
+.ro-tile.ro-night .ro-from{flex:1 1 auto;text-align:end;color:#0b5f58;font-weight:800}
+.ro-absent{display:flex;flex-wrap:wrap;gap:6px}
+.abs-chip{display:inline-block;font-size:11.5px;font-weight:700;color:#b91c1c;background:rgba(220,38,38,.09);
+  border:1px solid rgba(220,38,38,.26);border-radius:999px;padding:3px 9px}
+.ro-none{font-size:11.5px;color:#64748b}
+html[data-theme="dark"] .ro-card .ro-sub{color:#94a3b8}
+html[data-theme="dark"] .ro-tile{background:rgba(255,255,255,.045);border-color:rgba(255,255,255,.08)}
+html[data-theme="dark"] .ro-tile.on{background:rgba(80,217,201,.10);border-color:rgba(80,217,201,.22)}
+html[data-theme="dark"] .ro-tile.mine{background:rgba(129,140,248,.15);border-color:rgba(129,140,248,.34)}
+html[data-theme="dark"] .ro-room{color:#8ff0e2}
+html[data-theme="dark"] .ro-tile:not(.on) .ro-room{color:#64748b}
+html[data-theme="dark"] .ro-tile.mine .ro-room{color:#c7d2fe}
+html[data-theme="dark"] .ro-name{color:#e2e8f0}
+html[data-theme="dark"] .ro-tile:not(.on) .ro-name{color:#7c8ba1}
+html[data-theme="dark"] .ro-count{color:#8ff0e2;background:rgba(80,217,201,.16)}
+html[data-theme="dark"] .ro-tile.ro-night{background:rgba(120,170,255,.07);border-color:rgba(120,170,255,.16)}
+html[data-theme="dark"] .ro-tile.ro-night .ro-who{color:#e2e8f0}
+html[data-theme="dark"] .ro-tile.ro-night .ro-arrow{color:#9fb0c8}
+html[data-theme="dark"] .ro-tile.ro-night .ro-from{color:#8ff0e2}
+html[data-theme="dark"] .abs-chip{color:#fca5a5;background:rgba(248,113,113,.11);border-color:rgba(248,113,113,.28)}
+html[data-theme="dark"] .ro-none{color:#94a3b8}
