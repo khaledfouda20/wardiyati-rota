@@ -6622,7 +6622,18 @@
       '1411', '1412', '1413', '1414', '1415', '1416', '1417', '1418', '1419', '1420'] },
     { key: 'motawaseta', label: 'متوسطة', rooms: ['1501', '1502', '1503', '1504', '1505', '1506', '1507', '1508', '1509', '1510'] }
   ];
-  var CASE_LINES = ['كانيولا', 'CVL', 'تنفس صناعى', 'BLOOD', 'CT'];
+  var CASE_LINES = ['كانيولا', 'CVL', 'انبوبة حنجرية', 'نيزل سباب', 'عزل', 'BLOOD', 'CT'];
+  /* «تنفس صناعى» اتشالت من القايمة وبقت «انبوبة حنجرية»: الحالات القديمة تتقرا بالاسم الجديد */
+  function caseLinesOf(c) {
+    var out = [];
+    String((c && c.lines) || '').split(/[,،]/).forEach(function (s) {
+      s = s.trim();
+      if (!s) return;
+      if (s === 'تنفس صناعى' || s === 'تنفس صناعي') s = 'انبوبة حنجرية';
+      if (out.indexOf(s) === -1) out.push(s);
+    });
+    return out;
+  }
   var CASE_FEED = ['رضاعة', 'اعتيادي', 'NPO', 'رايل'];
   var CASE_PHYSIO = ['صدر', 'صدر وعضلات'];
 
@@ -6694,9 +6705,8 @@
 
   function caseChips(c) {
     var out = [];
-    String(c.lines || '').split(/[,،]/).forEach(function (s) {
-      s = s.trim();
-      if (s) out.push('<span class="cs-chip cs-line">' + esc(s) + '</span>');
+    caseLinesOf(c).forEach(function (s) {
+      out.push('<span class="cs-chip cs-line">' + esc(s) + '</span>');
     });
     if (c.feed) out.push('<span class="cs-chip cs-feed">' + esc(c.feed) + '</span>');
     if (c.physio) out.push('<span class="cs-chip cs-phy">' + esc(c.physio) + '</span>');
@@ -6753,7 +6763,24 @@
       ? '<div class="card card-tight cs-err">' + esc(state.casesError) +
         ' <button type="button" class="btn btn-ghost" style="min-height:30px;padding:0 10px;font-size:11.5px" data-action="cases-reload">إعادة المحاولة</button></div>'
       : '';
-    host.innerHTML = head + sw + err + '<div class="cs-list">' + rows + '</div>';
+    /* تجميعة الأجهزة في آخر القايمة: عدد الحالات لكل جهاز، من الحالات المحمّلة نفسها */
+    var lineCounts = {}, anyLine = 0;
+    casesOf(key).forEach(function (c) {
+      if (!c) return;
+      caseLinesOf(c).forEach(function (v) {
+        if (CASE_LINES.indexOf(v) === -1) return;
+        lineCounts[v] = (lineCounts[v] || 0) + 1; anyLine++;
+      });
+    });
+    var sumChips = CASE_LINES.filter(function (v) { return lineCounts[v]; }).map(function (v) {
+      return '<span class="cs-chip cs-line">' + esc(v) + ' <b class="num">' + lineCounts[v] + '</b></span>';
+    }).join('');
+    var sum = anyLine
+      ? '<div class="card card-tight cs-sum">' +
+          '<div class="sec-head"><span class="sec-title">تجميعة الأجهزة</span><span class="sec-note">' + counts[key] + ' حالة</span></div>' +
+          '<div class="cs-chips">' + sumChips + '</div></div>'
+      : '';
+    host.innerHTML = head + sw + err + '<div class="cs-list">' + rows + '</div>' + sum;
   }
 
   function openCaseSheet(room) {
@@ -6761,7 +6788,7 @@
     var c = caseOf(room) || { room: room, name: '', med: '', dx: '', age: '', wt: '', date: '', lines: '', feed: '', physio: '' };
     state.caseDraft = {
       room: String(room), name: c.name || '', med: c.med || '', dx: c.dx || '', age: c.age || '', wt: c.wt || '',
-      date: c.date || '', lines: c.lines || '', feed: c.feed || '', physio: c.physio || ''
+      date: c.date || '', lines: caseLinesOf(c).join('، '), feed: c.feed || '', physio: c.physio || ''
     };
     renderCaseSheet();
   }
@@ -6796,7 +6823,7 @@
       '<label class="gate-lbl">تاريخ الدخول</label>' +
       '<input class="gate-in num" id="csDate" type="date" value="' + esc(d.date) + '">' +
       '<label class="gate-lbl">ملاحظات (خطوط وأجهزة)</label>' + casePickRow('lines', CASE_LINES) +
-      '<input class="gate-in" id="csLines" type="text" value="' + esc(d.lines) + '" placeholder="كانيولا، CVL، تنفس صناعى…">' +
+      '<input class="gate-in" id="csLines" type="text" value="' + esc(d.lines) + '" placeholder="كانيولا، CVL، انبوبة حنجرية…">' +
       '<label class="gate-lbl">التغذية</label>' + casePickRow('feed', CASE_FEED) +
       '<label class="gate-lbl">علاج طبيعي</label>' + casePickRow('physio', CASE_PHYSIO) +
       '<button type="button" class="btn btn-primary btn-block" style="margin-top:14px" data-action="case-save">حفظ</button>' +
