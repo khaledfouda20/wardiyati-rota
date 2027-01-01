@@ -6622,7 +6622,12 @@
       '1411', '1412', '1413', '1414', '1415', '1416', '1417', '1418', '1419', '1420'] },
     { key: 'motawaseta', label: 'متوسطة', rooms: ['1501', '1502', '1503', '1504', '1505', '1506', '1507', '1508', '1509', '1510'] }
   ];
-  var CASE_LINES = ['كانيولا', 'CVL', 'انبوبة حنجرية', 'نيزل سباب', 'عزل', 'قسطرة بولية', 'BLOOD', 'CT'];
+  var CASE_LINES = ['كانيولا', 'CVL', 'انبوبة حنجرية', 'نيزل سباب', 'عزل', 'قسطرة بولية'];
+  var CASE_SAMPLES = ['مزرعة دم', 'مزرعة بصاق', 'بزل نخاعي عينة أولى', 'بزل نخاعي عينة ثانية'];
+  var CASE_IMAGING = ['مقطعية صدر', 'مقطعية مخ', 'رنين مخ', 'أشعة عادية صدر'];
+  /* الحقول اللي بتختار أكتر من حاجة: بتتخزن نص مفصول بفاصلة زي الملاحظات */
+  function caseMultiField(f) { return f === 'lines' || f === 'samples' || f === 'imaging'; }
+  var CASE_MULTI_INPUT = { lines: '#csLines', samples: '#csSamples', imaging: '#csImaging' };
   /* «تنفس صناعى» اتشالت من القايمة وبقت «انبوبة حنجرية»: الحالات القديمة تتقرا بالاسم الجديد */
   function caseLinesOf(c) {
     var out = [];
@@ -6708,6 +6713,12 @@
     caseLinesOf(c).forEach(function (s) {
       out.push('<span class="cs-chip cs-line">' + esc(s) + '</span>');
     });
+    [['samples', CASE_SAMPLES], ['imaging', CASE_IMAGING]].forEach(function (pair) {
+      String(c[pair[0]] || '').split(/[,،]/).forEach(function (s) {
+        s = s.trim();
+        if (s) out.push('<span class="cs-chip cs-line">' + esc(s) + '</span>');
+      });
+    });
     if (c.feed) out.push('<span class="cs-chip cs-feed">' + esc(c.feed) + '</span>');
     if (c.physio) out.push('<span class="cs-chip cs-phy">' + esc(c.physio) + '</span>');
     return out.join('');
@@ -6788,7 +6799,8 @@
     var c = caseOf(room) || { room: room, name: '', med: '', dx: '', age: '', wt: '', date: '', lines: '', feed: '', physio: '' };
     state.caseDraft = {
       room: String(room), name: c.name || '', med: c.med || '', dx: c.dx || '', age: c.age || '', wt: c.wt || '',
-      date: c.date || '', lines: caseLinesOf(c).join('، '), feed: c.feed || '', physio: c.physio || ''
+      date: c.date || '', lines: caseLinesOf(c).join('، '), samples: c.samples || '', imaging: c.imaging || '',
+      feed: c.feed || '', physio: c.physio || ''
     };
     renderCaseSheet();
   }
@@ -6797,7 +6809,7 @@
     var d = state.caseDraft || {};
     var linesVal = String(d.lines || '');
     return '<div class="cs-picks">' + list.map(function (v) {
-      var on = field === 'lines' ? linesVal.indexOf(v) >= 0 : d[field] === v;
+      var on = caseMultiField(field) ? String(d[field] || '').indexOf(v) >= 0 : d[field] === v;
       return '<button type="button" class="cs-pick' + (on ? ' on' : '') + '" data-action="case-chip" data-type="' +
         field + '" data-key="' + esc(v) + '">' + esc(v) + '</button>';
     }).join('') + '</div>';
@@ -6824,22 +6836,28 @@
       '<input class="gate-in num" id="csDate" type="date" value="' + esc(d.date) + '">' +
       '<label class="gate-lbl">ملاحظات (خطوط وأجهزة)</label>' + casePickRow('lines', CASE_LINES) +
       '<input class="gate-in" id="csLines" type="text" value="' + esc(d.lines) + '" placeholder="كانيولا، CVL، انبوبة حنجرية…">' +
+      '<label class="gate-lbl">تم سحب</label>' + casePickRow('samples', CASE_SAMPLES) +
+      '<input class="gate-in" id="csSamples" type="text" value="' + esc(d.samples) + '" placeholder="مزرعة دم، مزرعة بصاق…">' +
+      '<label class="gate-lbl">أشعة</label>' + casePickRow('imaging', CASE_IMAGING) +
+      '<input class="gate-in" id="csImaging" type="text" value="' + esc(d.imaging) + '" placeholder="مقطعية صدر، رنين مخ…">' +
       '<label class="gate-lbl">التغذية</label>' + casePickRow('feed', CASE_FEED) +
       '<label class="gate-lbl">علاج طبيعي</label>' + casePickRow('physio', CASE_PHYSIO) +
       '<button type="button" class="btn btn-primary btn-block" style="margin-top:14px" data-action="case-save">حفظ</button>' +
       (caseOf(d.room) ? '<button type="button" class="btn btn-ghost btn-block" style="margin-top:8px" data-action="case-clear" data-id="' + esc(d.room) + '">إفراغ الغرفة</button>' : ''));
-    var li = $('#csLines');
-    if (li) li.addEventListener('input', function () { state.caseDraft.lines = this.value; syncCasePicks(); });
+    Object.keys(CASE_MULTI_INPUT).forEach(function (f) {
+      var el = $(CASE_MULTI_INPUT[f]);
+      if (el) el.addEventListener('input', function () { state.caseDraft[f] = this.value; syncCasePicks(); });
+    });
   }
 
   function syncCasePicks() {
     var d = state.caseDraft;
     if (!d) return;
-    var li = $('#csLines');
-    var linesVal = li ? li.value : String(d.lines || '');
     $$('#sheet .cs-pick').forEach(function (b) {
       var f = b.getAttribute('data-type'), v = b.getAttribute('data-key') || '';
-      var on = f === 'lines' ? linesVal.indexOf(v) >= 0 : (d[f] === v);
+      var el = CASE_MULTI_INPUT[f] ? $(CASE_MULTI_INPUT[f]) : null;
+      var cur = el ? el.value : String(d[f] || '');
+      var on = caseMultiField(f) ? cur.indexOf(v) >= 0 : (d[f] === v);
       b.classList.toggle('on', on);
     });
   }
@@ -6847,14 +6865,14 @@
   function pickCaseChip(field, v) {
     var d = state.caseDraft;
     if (!d) return;
-    if (field === 'lines') {
-      var li = $('#csLines');
-      var cur = li ? li.value : String(d.lines || '');
+    if (caseMultiField(field)) {
+      var li = $(CASE_MULTI_INPUT[field]);
+      var cur = li ? li.value : String(d[field] || '');
       var parts = cur.split(/[,،]/).map(function (s) { return s.trim(); }).filter(Boolean);
       var at = parts.indexOf(v);
       if (at >= 0) parts.splice(at, 1); else parts.push(v);
-      d.lines = parts.join('، ');
-      if (li) li.value = d.lines;
+      d[field] = parts.join('، ');
+      if (li) li.value = d[field];
     } else {
       d[field] = (d[field] === v) ? '' : v;
     }
@@ -6872,6 +6890,8 @@
       wt: val('#csWt', d.wt),
       date: val('#csDate', d.date),
       lines: val('#csLines', d.lines),
+      samples: val('#csSamples', d.samples),
+      imaging: val('#csImaging', d.imaging),
       feed: d.feed || '',
       physio: d.physio || ''
     };
@@ -6892,7 +6912,7 @@
     if (!d) return;
     if (!canEditCases()) { toast('التعديل للمشرفات وإدارة التمريض'); return; }
     var entry = caseEntryFromSheet(d);
-    var empty = !entry.name && !entry.med && !entry.dx && !entry.age && !entry.wt && !entry.lines;
+    var empty = !entry.name && !entry.med && !entry.dx && !entry.age && !entry.wt && !entry.lines && !entry.samples && !entry.imaging;
     var owner = caseFind(d.room);
     var key = owner ? owner.key : activeCaseKey();
     var list = casesOf(key).slice();
