@@ -4565,3 +4565,20 @@ html[data-theme="dark"] .permit-full{background:rgba(248,113,113,.10);border-col
 .cs-pick{font-size:11.5px;font-weight:700;padding:6px 11px;border-radius:999px;
   background:#f1f5f9;color:#475569;border:1px solid #e2e8f0}
 .cs-pick.on{background:#26389c;color:#fff;border-color:#26389c}
+
+/* ---------- الحالات: نقل حالة من غرفة لغرفة ---------- */
+.cs-mv-grp{font-size:11.5px;font-weight:800;color:var(--solid-ink-3);margin:12px 0 6px;padding-inline-start:2px}
+.cs-mv-grp:first-of-type{margin-top:2px}
+.cs-mv-busy .pick-t{color:#8a4a00}
+.cs-mv-x{flex:0 0 auto;font-size:10px;font-weight:800;color:#8a4a00;background:#fef3e2;border:1px solid #f7dfb9;border-radius:999px;padding:2px 8px}
+.cs-mv-go{flex:0 0 auto;font-size:12px;color:var(--solid-ink-3)}
+.cs-mv-warn{background:#fef3e2;border:1px solid #f7dfb9;border-radius:14px;padding:11px 13px}
+.cs-mv-warn-t{font-size:13px;font-weight:800;color:#8a4a00}
+.cs-mv-warn-s{font-size:12px;color:#8a4a00;opacity:.85;margin-top:3px}
+html[data-theme="dark"] .cs-mv-busy .pick-t{color:#f7c98a}
+html[data-theme="dark"] .cs-mv-x{background:rgba(247,201,138,.14);border-color:rgba(247,201,138,.3);color:#f7c98a}
+html[data-theme="dark"] .cs-mv-warn{background:rgba(247,201,138,.1);border-color:rgba(247,201,138,.28)}
+html[data-theme="dark"] .cs-mv-warn-t,html[data-theme="dark"] .cs-mv-warn-s{color:#f7c98a}
+.cs-mv-top{display:flex;justify-content:flex-start;margin:0 0 10px}
+.cs-mv-btn{background:#eef2ff;border-color:#dbe1fb;color:#26389c;font-weight:800}
+html[data-theme="dark"] .cs-mv-btn{background:rgba(120,140,255,.16);border-color:rgba(120,140,255,.32);color:#c7d2ff}

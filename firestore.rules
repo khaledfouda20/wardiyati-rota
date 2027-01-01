@@ -431,6 +431,20 @@ function supervisorAppend() {
       allow update, delete: if false;
     }
 
+    /* الإذن: يسجّله المشرفون ورئيسة التمريض لشخص في يوم معيّن، ويُقرأ لكل من له ملف.
+       الحد ثلاثة في الشهر يُحسب في الواجهة؛ والسجل هنا لا يُعدَّل بعد كتابته. */
+    match /permits/{id} {
+      allow read: if hasProfile();
+      allow create: if (isHead() || isSupervisor())
+        && request.resource.data.by == profile().nurseId
+        && request.resource.data.nurseId is string
+        && request.resource.data.dateKey is string
+        && request.resource.data.month is string
+        && request.resource.data.at is timestamp;
+      allow delete: if isHead() || isSupervisor();
+      allow update: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

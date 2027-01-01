@@ -6244,6 +6244,9 @@
       case 'case-chip': pickCaseChip(type, key || ''); break;
       case 'case-save': saveCase(); break;
       case 'case-clear': clearCase(t.getAttribute('data-id') || ''); break;
+      case 'case-move-open': syncCaseDraftFromSheet(); openCaseMoveSheet(t.getAttribute('data-from') || (state.caseDraft && state.caseDraft.room) || ''); break;
+      case 'case-move-pick': caseMoveAsk(t.getAttribute('data-from') || '', t.getAttribute('data-to') || ''); break;
+      case 'case-move-go': doCaseMove(t.getAttribute('data-from') || '', t.getAttribute('data-to') || '', t.getAttribute('data-force') === '1'); break;
       case 'cases-reload': state.casesLoaded = false; state.casesBusy = false; state.casesError = ''; loadCases(); break;
       case 'go-wish': closeSheet(); setView('wish'); break;
     }
@@ -6731,6 +6734,9 @@
     var d = state.caseDraft;
     if (!d) return;
     openSheet(sheetHead('غرفة ' + esc(d.room), 'اسم الحالة والتشخيص والملاحظات') +
+      (caseOf(d.room)
+        ? '<div class="cs-mv-top"><button type="button" class="cs-pick cs-mv-btn" data-action="case-move-open" data-from="' + esc(d.room) + '">نقل لغرفة تانية</button></div>'
+        : '') +
       '<label class="gate-lbl">اسم الحالة</label>' +
       '<input class="gate-in" id="csName" type="text" value="' + esc(d.name) + '">' +
       '<label class="gate-lbl">الرقم الطبي</label>' +
@@ -6782,13 +6788,10 @@
     syncCasePicks();
   }
 
-  function saveCase() {
-    var d = state.caseDraft;
-    if (!d) return;
-    if (!canEditCases()) { toast('التعديل للمشرفات وإدارة التمريض'); return; }
+  function caseEntryFromSheet(d) {
     function val(sel, fallback) { var el = $(sel); return el ? String(el.value || '').trim() : String(fallback || ''); }
-    var entry = {
-      room: d.room,
+    return {
+      room: String(d.room),
       name: val('#csName', d.name),
       med: val('#csMed', d.med),
       dx: val('#csDx', d.dx),
@@ -6799,6 +6802,23 @@
       feed: d.feed || '',
       physio: d.physio || ''
     };
+  }
+
+  /* ما كُتب في الورقة ولم يُحفظ بعد يبقى في المسودة، فالنقل ينقل اللي على الشاشة */
+  function syncCaseDraftFromSheet() {
+    var d = state.caseDraft;
+    if (!d || !$('#csName')) return d;
+    var e = caseEntryFromSheet(d);
+    d.name = e.name; d.med = e.med; d.dx = e.dx; d.age = e.age;
+    d.wt = e.wt; d.date = e.date; d.lines = e.lines;
+    return d;
+  }
+
+  function saveCase() {
+    var d = state.caseDraft;
+    if (!d) return;
+    if (!canEditCases()) { toast('التعديل للمشرفات وإدارة التمريض'); return; }
+    var entry = caseEntryFromSheet(d);
     var empty = !entry.name && !entry.med && !entry.dx && !entry.age && !entry.wt && !entry.lines;
     var owner = caseFind(d.room);
     var key = owner ? owner.key : activeCaseKey();
@@ -6819,12 +6839,143 @@
     writeCases(key, list, 'تم إفراغ الغرفة');
   }
 
+  /* ---------- نقل حالة من غرفة لغرفة ----------
+     غرفة واحدة تتحول لغرفة تانية بنفس البيانات، بدل الإفراغ وإعادة الكتابة.
+     الكتابة واحدة على cases/current، بعد قراءة طازجة: جهاز قديم لا يمسح تعديل جهاز تاني. */
+  function caseListKeyOfRoom(room) {
+    var out = '';
+    CASE_LISTS.forEach(function (d) { if (d.rooms.indexOf(String(room)) >= 0) out = d.key; });
+    return out;
+  }
+  function caseSort(list) {
+    return (list || []).slice().sort(function (a, b) { return String(a && a.room).localeCompare(String(b && b.room)); });
+  }
+  function caseMoveEntry(from) {
+    var d = state.caseDraft;
+    if (d && String(d.room) === String(from)) return caseEntryFromSheet(d);
+    return caseOf(from) || null;
+  }
+
+  function openCaseMoveSheet(from) {
+    if (!canEditCases()) return;
+    from = String(from || '');
+    if (!caseMoveEntry(from)) { toast('الغرفة فاضية — مفيش حاجة تتنقل'); return; }
+    var groups = CASE_LISTS.map(function (def) {
+      var rows = def.rooms.map(function (r) {
+        var here = String(r) === from;
+        var c = here ? null : caseOf(r);
+        var title = here ? 'الحالة هنا' : (c ? (c.name || 'بدون اسم') : 'فاضي');
+        var sub = (c && c.med) ? ('رقم ' + c.med) : '';
+        return '<button type="button" class="pick-row' + (here ? ' dim' : '') + (c ? ' cs-mv-busy' : '') + '"' +
+          (here ? ' disabled' : ' data-action="case-move-pick" data-from="' + esc(from) + '" data-to="' + esc(r) + '"') + '>' +
+          '<span class="cs-room num">' + esc(r) + '</span>' +
+          '<span class="pick-main"><span class="pick-t">' + esc(title) + '</span>' +
+          (sub ? '<span class="pick-s">' + esc(sub) + '</span>' : '') + '</span>' +
+          (c ? '<span class="cs-mv-x">مشغولة</span>' : '') +
+          '</button>';
+      }).join('');
+      return '<div class="cs-mv-grp">' + esc(def.label) + '</div>' + rows;
+    }).join('');
+    openSheet(sheetHead('نقل الحالة', 'من غرفة ' + esc(from) + ' — اختار الغرفة الجديدة') +
+      '<div class="small muted" style="margin-bottom:8px">الحالة بتتنقل بكل بياناتها، وغرفة ' + esc(from) + ' تفضل فاضية.</div>' +
+      groups);
+  }
+
+  function caseMoveWarn(from, to, dest) {
+    var live = caseMoveEntry(from) || {};
+    var bits = [];
+    if (live.name) bits.push(esc(live.name));
+    if (live.med) bits.push('رقم ' + esc(live.med));
+    var sum = bits.length ? bits.join(' · ') : 'حالة بدون اسم';
+    openSheet(sheetHead('غرفة ' + esc(to) + ' فيها حالة', 'مش هنكتب فوقها من غير ما تقرر') +
+      '<div class="cs-mv-warn">' +
+        '<div class="cs-mv-warn-t">الغرفة ' + esc(to) + ' مشغولة</div>' +
+        '<div class="cs-mv-warn-s">' + esc((dest && dest.name) || 'حالة بدون اسم') +
+          ((dest && dest.med) ? ' · رقم ' + esc(dest.med) : '') + '</div>' +
+      '</div>' +
+      '<div class="small muted" style="margin:10px 0">لو كمّلت، بيانات الحالة اللي في ' + esc(to) + ' هتتشال وتتحل محلها ' + sum + '.</div>' +
+      '<button type="button" class="btn btn-primary btn-block" data-action="case-move-go" data-from="' + esc(from) + '" data-to="' + esc(to) + '" data-force="1">استبدال حالة ' + esc(to) + '</button>' +
+      '<button type="button" class="btn btn-ghost btn-block" style="margin-top:8px" data-action="case-move-open" data-from="' + esc(from) + '">اختار غرفة تانية</button>');
+  }
+
+  function caseMoveAsk(from, to) {
+    if (!canEditCases()) return;
+    from = String(from || ''); to = String(to || '');
+    if (!from || !to || from === to) return;
+    if (!caseListKeyOfRoom(to)) { toast('غرفة غير معروفة'); return; }
+    var dest = caseOf(to);
+    if (dest) { caseMoveWarn(from, to, dest); return; }
+    var live = caseMoveEntry(from) || {};
+    var bits = [];
+    if (live.name) bits.push(esc(live.name));
+    if (live.med) bits.push('رقم ' + esc(live.med));
+    var sum = bits.length ? bits.join(' · ') : 'حالة بدون اسم';
+    openSheet(sheetHead('نقل إلى غرفة ' + esc(to) + '؟', 'من غرفة ' + esc(from) + ' · ' + sum) +
+      '<div class="small muted" style="margin-bottom:12px">بكل البيانات: الرقم الطبي والتشخيص والسن والوزن وتاريخ الدخول والخطوط والتغذية وعلاج طبيعي. وغرفة ' + esc(from) + ' تفضل فاضية.</div>' +
+      '<button type="button" class="btn btn-primary btn-block" data-action="case-move-go" data-from="' + esc(from) + '" data-to="' + esc(to) + '">نقل إلى ' + esc(to) + '</button>' +
+      '<button type="button" class="btn btn-ghost btn-block" style="margin-top:8px" data-action="case-move-open" data-from="' + esc(from) + '">رجوع</button>');
+  }
+
+  function doCaseMove(from, to, force) {
+    if (!canEditCases()) { toast('النقل للمشرفات وإدارة التمريض'); return; }
+    from = String(from || ''); to = String(to || '');
+    if (!from || !to || from === to) return;
+    var destKey = caseListKeyOfRoom(to);
+    if (!destKey) { toast('غرفة غير معروفة'); return; }
+    var entry = caseMoveEntry(from);
+    if (!entry) { toast('مفيش حالة في ' + from); return; }
+    db.collection('cases').doc('current').get().then(function (doc) {
+      var fresh = { markaza: [], motawaseta: [] };
+      if (doc.exists) {
+        var parsed = null;
+        try { parsed = JSON.parse(doc.data().json || 'null'); } catch (e) { parsed = null; }
+        if (Array.isArray(parsed)) fresh.markaza = parsed;
+        else if (parsed && typeof parsed === 'object') {
+          if (Array.isArray(parsed.markaza)) fresh.markaza = parsed.markaza;
+          if (Array.isArray(parsed.motawaseta)) fresh.motawaseta = parsed.motawaseta;
+        }
+      }
+      var srcKey = '';
+      CASE_LISTS.forEach(function (def) {
+        fresh[def.key] = Array.isArray(fresh[def.key]) ? fresh[def.key] : [];
+        for (var i = 0; i < fresh[def.key].length; i++) {
+          if (fresh[def.key][i] && String(fresh[def.key][i].room) === from) srcKey = def.key;
+        }
+      });
+      if (!srcKey) { toast('الحالة مش موجودة في ' + from + ' — حد غيّرها، افتح التحديث'); return; }
+      var busy = null;
+      for (var j = 0; j < fresh[destKey].length; j++) {
+        if (fresh[destKey][j] && String(fresh[destKey][j].room) === to) busy = fresh[destKey][j];
+      }
+      if (busy && !force) { caseMoveWarn(from, to, busy); return; }
+      var next = { markaza: fresh.markaza.slice(), motawaseta: fresh.motawaseta.slice() };
+      var srcList = next[srcKey].filter(function (c) { return !(c && String(c.room) === from); });
+      var destList = (destKey === srcKey) ? srcList : next[destKey].slice();
+      destList = destList.filter(function (c) { return !(c && String(c.room) === to); });
+      var moved = {};
+      Object.keys(entry).forEach(function (k) { moved[k] = entry[k]; });
+      moved.room = to;
+      destList.push(moved);
+      next[srcKey] = caseSort(srcList);
+      next[destKey] = caseSort(destList);
+      /* التاب يفضل زي ما هو: النقل ما يغيّرش الشاشة اللي واقف عليها */
+      writeCasesData(next, 'نُقلت الحالة من ' + from + ' إلى ' + to);
+    }).catch(function (e) {
+      if (window.console) console.error(e);
+      toast('تعذّر النقل — جرّب تاني');
+    });
+  }
+
   function writeCases(key, list, msg) {
-    var by = state.myName || '';
-    if (!by) { try { var me = nurseById(state.me); by = (me && me.name) || ''; } catch (e) { } }
     var next = {};
     CASE_LISTS.forEach(function (d) { next[d.key] = casesOf(d.key).slice(); });
     next[key] = list;
+    writeCasesData(next, msg, key);
+  }
+
+  function writeCasesData(next, msg, focusKey) {
+    var by = state.myName || '';
+    if (!by) { try { var me = nurseById(state.me); by = (me && me.name) || ''; } catch (e) { } }
     db.collection('cases').doc('current').set({
       json: JSON.stringify(next),
       updatedAt: nowTs(),
@@ -6835,6 +6986,7 @@
       state.casesLoaded = true;
       state.casesError = '';
       state.casesBy = by;
+      if (focusKey) state.caseTab = focusKey;
       closeSheet();
       renderCases();
       toast(msg);
