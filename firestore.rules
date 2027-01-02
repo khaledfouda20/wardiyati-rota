@@ -21,6 +21,19 @@ service cloud.firestore {
     function isAsup() {
       return hasProfile() && profile().role == 'asup';
     }
+    /* صلاحيات إضافية لعضو عادي في الطاقم: بتتخزّن في ملف المستخدم، والدور ما بيتغيّرش.
+       الافتراضي مقفول: الغياب أو أي قيمة غير true معناها مفيش صلاحية. */
+    function perm(k) {
+      return hasProfile()
+        && profile().get('perms', {}).get(k, false) == true;
+    }
+    function canCases() { return isHead() || isSupervisor() || perm('cases'); }
+    function canDist() { return isHead() || isSupervisor() || perm('distribution'); }
+    /* تعديل التوزيعة من صاحب الصلاحية: صفوف الشفتات فقط، بلا حالة اليوم وبلا إشراف */
+    function distArraysOnly() {
+      return request.resource.data.diff(resource.data).affectedKeys()
+        .hasOnly(['day', 'night', 'morning', 'afternoon', 'updatedAt', 'updatedBy']);
+    }
 
     /* حساب المستخدم: تقرأه صاحبته، وتكتبه رئيسة التمريض */
     match /users/{uid} {
@@ -136,7 +149,7 @@ service cloud.firestore {
     match /days/{dateKey} {
       allow read: if hasProfile();
       allow create, delete: if isHead() && !dayLocked(dateKey);
-      allow update: if !dayLocked(dateKey) && (isHead() || supOnly() || swapApplies(dateKey) || supervisorAppend() || supervisorRemove() || shiftDuty());
+      allow update: if !dayLocked(dateKey) && (isHead() || supOnly() || swapApplies(dateKey) || supervisorAppend() || supervisorRemove() || shiftDuty() || (perm('distribution') && distArraysOnly()));
     }
 
     /* المشرفة تضيف ممرضة واحدة إلى وردية قائمة، ولا تغيّر أي شيء آخر */
@@ -363,8 +376,8 @@ function supervisorAppend() {
       allow read: if hasProfile();
       /* نفس صلاحيات اللايف: إنشاء وحذف وتعديل لرئيسة التمريض والمشرفات،
          لكن التعديل لا يمسّ حقل assist — إسناد المساعدين لغيرهم. */
-      allow create, delete: if (isHead() || isSupervisor()) && !isPastDay(dayKey);
-      allow update: if (isHead() || isSupervisor()) && !isPastDay(dayKey)
+      allow create, delete: if (isHead() || isSupervisor() || perm('distribution')) && !isPastDay(dayKey);
+      allow update: if (isHead() || isSupervisor() || perm('distribution')) && !isPastDay(dayKey)
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['assist']);
       /* إسناد المساعدين: مشرفهم ومشرفات التمريض فقط، وحقل assist وحده */
       allow update: if (isAsup() || isSupervisor() || isHead()) && !isPastDay(dayKey)
@@ -491,7 +504,7 @@ function supervisorAppend() {
     /* الحالات: مرضى الغرف. يقرأها كل من له ملف في القسم، ويكتبها المشرفون ورئيسة التمريض. */
     match /cases/{docId} {
       allow read: if hasProfile();
-      allow write: if isHead() || isSupervisor();
+      allow write: if isHead() || isSupervisor() || perm('cases');
     }
   }
 }

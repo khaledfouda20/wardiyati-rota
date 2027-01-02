@@ -26,6 +26,7 @@
     uid: null,
     me: null,
     role: null,
+    perms: {},
     email: null,
     staff: [],
     assistants: [],
@@ -440,7 +441,7 @@
 
   /* ---------- الغياب: لحد ٥ أشخاص في اليوم، ويُعرض بالأحمر ---------- */
   var ABSENT_CAP = 5;
-  function canEditDist(k) { return (state.role === 'head' || state.role === 'supervisor') && k >= todayKey(); }
+  function canEditDist(k) { return canDist() && k >= todayKey(); }
   function absentList(k) {
     if (state.dist && state.distKey === k && state.dist.absent) return state.dist.absent.slice();
     return [];
@@ -1023,10 +1024,10 @@
   function renderDist() {
     var k = distKey();
     loadPermits(permitMonthOf(k));
-    if (state.role !== 'head' && state.role !== 'supervisor') { renderDistMine(k); return; }
+    if (!canDist()) { renderDistMine(k); return; }
     syncAssistWishes(monthKeyOf(monthInfo().y, monthInfo().m));
     if (k && k.length >= 7) syncAssistWishes(k.slice(0, 7));
-    var canEdit = (state.role === 'head' || state.role === 'supervisor') && k >= todayKey();
+    var canEdit = canDist() && k >= todayKey();
     var rooms = (state.dist && state.dist.rooms) || {};
     var tasks = (state.dist && state.dist.tasks) || {};
 
@@ -2643,12 +2644,17 @@
     return Promise.all([
       db.collection('days').get(),
       db.collection('dists').get(),
-      db.collection('settings').get()
+      db.collection('settings').get(),
+      db.collection('cases').doc('current').get(),
+      db.collection('permits').get()
     ]).then(function (res) {
-      var payload = { days: {}, dists: {}, settings: {}, at: Date.now() };
+      var payload = { days: {}, dists: {}, settings: {}, cases: {}, permits: {}, at: Date.now() };
       res[0].forEach(function (d) { payload.days[d.id] = d.data(); });
       res[1].forEach(function (d) { payload.dists[d.id] = d.data(); });
       res[2].forEach(function (d) { payload.settings[d.id] = d.data(); });
+      /* الحالات بيانات مرضى: لازم تكون في النسخة، مش الشيء الوحيد اللي بلا نسخة */
+      if (res[3] && res[3].exists) payload.cases.current = res[3].data();
+      res[4].forEach(function (d) { payload.permits[d.id] = d.data(); });
       var json = JSON.stringify(payload);
       var parts = [];
       for (var i = 0; i < json.length; i += BACKUP_CHUNK) parts.push(json.slice(i, i + BACKUP_CHUNK));
@@ -2656,7 +2662,7 @@
       var meta = {
         at: nowTs(), by: state.uid, byName: (nurseById(state.me) || {}).name || '',
         size: json.length, chunks: parts.length,
-        counts: { days: Object.keys(payload.days).length, dists: Object.keys(payload.dists).length, settings: Object.keys(payload.settings).length }
+        counts: { days: Object.keys(payload.days).length, dists: Object.keys(payload.dists).length, settings: Object.keys(payload.settings).length, cases: Object.keys(payload.cases).length, permits: Object.keys(payload.permits).length }
       };
       var writes = [ref.set(meta)];
       parts.forEach(function (txt, i) {
@@ -2697,10 +2703,11 @@
   function openRestoreConfirm(id) {
     loadBackup(id).then(function (b) {
       var c = b.meta.counts || {};
-      var ops = Object.keys(b.data.days || {}).length + Object.keys(b.data.dists || {}).length + Object.keys(b.data.settings || {}).length;
+      var ops = Object.keys(b.data.days || {}).length + Object.keys(b.data.dists || {}).length + Object.keys(b.data.settings || {}).length + Object.keys(b.data.cases || {}).length + Object.keys(b.data.permits || {}).length;
       openSheet(sheetHead('تأكيد الاستعادة', fmtStamp(b.meta.at)) +
         '<div class="dist-empty" style="margin-bottom:10px">ستُستبدل البيانات الحالية بالنسخة: ' +
-        esc(String(c.days || 0)) + ' يوم، ' + esc(String(c.dists || 0)) + ' توزيعة، ' + esc(String(c.settings || 0)) + ' إعداد. ' +
+        esc(String(c.days || 0)) + ' يوم، ' + esc(String(c.dists || 0)) + ' توزيعة، ' + esc(String(c.settings || 0)) + ' إعداد' +
+        (c.cases ? '، ولوحة الحالات' : '') + (c.permits ? '، ' + esc(String(c.permits)) + ' تصريح' : '') + '. ' +
         'العملية تُنفَّذ دفعة واحدة، فلا تُطبَّق نصفها. الأيام السابقة لا تُستعاد لأن القواعد تحميها من التعديل.</div>' +
         (ops > 450 ? '<div class="dist-empty" style="color:#b91c1c">النسخة أكبر من حد العملية الواحدة — لن تُطبَّق.</div>'
           : '<button type="button" class="btn btn-primary btn-block" data-action="backup-restore-go" data-id="' + esc(id) + '">نعم، استعيدي هذه النسخة</button>') +
@@ -2723,6 +2730,8 @@
         batch.set(db.collection('dists').doc(k), b.data.dists[k] || {}); n++;
       });
       Object.keys(b.data.settings || {}).forEach(function (k) { batch.set(db.collection('settings').doc(k), b.data.settings[k] || {}); n++; });
+      if (b.data.cases && b.data.cases.current) { batch.set(db.collection('cases').doc('current'), b.data.cases.current); n++; }
+      Object.keys(b.data.permits || {}).forEach(function (k) { batch.set(db.collection('permits').doc(k), b.data.permits[k] || {}); n++; });
       if (n > 450) { toast('النسخة أكبر من حد العملية الواحدة'); return; }
       return batch.commit().then(function () {
         logChange('backup', 'استعادة نسخة', {});
@@ -2953,7 +2962,7 @@
     return note + blocks;
   }
 
-  function canEditRota() { return state.role === 'head' || state.role === 'supervisor'; }
+  function canEditRota() { return canDist(); }
 
   /* شاشة الإشراف: لوحة العدالة وإسناد الشفتات. بلا إعدادات قسم، بلا حسابات، بلا نشر. */
   /* حالة يوم من توزيع المساعدين: مكتمل / جزئي / فارغ */
@@ -3073,7 +3082,7 @@
 
   function renderAdmin() {
     if (state.role === 'asup') { renderAdminAsup(); return; }
-    if (state.role === 'supervisor') { renderAdminSup(); return; }
+    if (state.role === 'supervisor' || (state.role !== 'head' && canDist())) { renderAdminSup(); return; }
     if (state.role !== 'head') { $('#view-admin').innerHTML = ''; return; }
     var mi = monthInfo(), days = monthDays();
     if (!state.adminDay || state.adminDay.slice(0, 7) !== H.key(mi.y, mi.m, 1).slice(0, 7)) {
@@ -4051,6 +4060,7 @@
   function openStaffEdit(id) {
     if (state.role !== 'head') return;
     var n = nurseById(id);
+    var pm = (n && n.perms && typeof n.perms === 'object') ? n.perms : {};
     openSheet(sheetHead('تعديل بيانات عضو الفريق', esc(n.name)) +
       '<label class="gate-lbl" for="stName">الاسم كما يظهر في التطبيق</label>' +
       '<input class="gate-in" id="stName" type="text" value="' + esc(n.name) + '">' +
@@ -4058,6 +4068,14 @@
       '<input class="gate-in num" id="stCode" type="text" value="' + esc(n.code || n.id) + '" autocapitalize="off" autocorrect="off" spellcheck="false">' +
       '<div class="small muted" style="margin:-6px 2px 14px">حروف إنجليزية صغيرة وأرقام فقط. تغيير الكود يغيّر ما يُكتب عند الدخول، ولا يغيّر كلمة المرور.</div>' +
       '<button type="button" class="btn btn-ghost btn-block" style="margin-bottom:8px" data-action="view-profile" data-id="' + esc(id) + '">البيانات الشخصية</button>' +
+      '<div class="gate-lbl">صلاحيات إضافية</div>' +
+      '<label style="display:flex;align-items:center;gap:10px;padding:11px 13px;border:1px solid var(--line,#dbe2ea);border-radius:12px;margin-bottom:8px;font-weight:700;font-size:13px">' +
+        '<input type="checkbox" id="permCases"' + (pm.cases ? ' checked' : '') + ' style="width:18px;height:18px;flex:0 0 18px;accent-color:#1d4ed8">' +
+        '<span>تعديل الحالات</span></label>' +
+      '<label style="display:flex;align-items:center;gap:10px;padding:11px 13px;border:1px solid var(--line,#dbe2ea);border-radius:12px;margin-bottom:8px;font-weight:700;font-size:13px">' +
+        '<input type="checkbox" id="permDist"' + (pm.distribution ? ' checked' : '') + ' style="width:18px;height:18px;flex:0 0 18px;accent-color:#1d4ed8">' +
+        '<span>تعديل التوزيعة</span></label>' +
+      '<div class="small muted" style="margin:-2px 2px 12px">العضو بيفضل في الطاقم بشفتاته وتوزيعته زي ما هو. الصلاحية تُطبَّق في الفتح القادم للتطبيق عنده.</div>' +
       '<button type="button" class="btn btn-primary btn-block" data-action="save-staff" data-id="' + id + '">حفظ</button>');
   }
 
@@ -4075,8 +4093,13 @@
 
     var oldCode = n.code || id;
     var email = n.email || (oldCode + '@rota.local');
+    var pc = $('#permCases'), pd = $('#permDist');
+    var perms = { cases: !!(pc && pc.checked), distribution: !!(pd && pd.checked) };
+    var prevPerms = (n.perms && typeof n.perms === 'object') ? n.perms : {};
+    var permsChanged = !!perms.cases !== !!prevPerms.cases || !!perms.distribution !== !!prevPerms.distribution;
     var batch = db.batch();
-    batch.set(db.collection(STAFF).doc(id), { name: name, code: code }, { merge: true });
+    batch.set(db.collection(STAFF).doc(id), { name: name, code: code, perms: perms }, { merge: true });
+    if (n.uid) batch.set(db.collection(USERS).doc(n.uid), { perms: perms }, { merge: true });
     if (oldCode !== code) {
       batch.set(db.collection('codes').doc(code), { email: email, staffId: id }, { merge: true });
       batch.delete(db.collection('codes').doc(oldCode));
@@ -4084,6 +4107,12 @@
     var btn = $('[data-action="save-staff"]');
     if (btn) { btn.disabled = true; btn.textContent = 'جارٍ الحفظ…'; }
     batch.commit().then(function () {
+      if (permsChanged) {
+        var on = [];
+        if (perms.cases) on.push('الحالات');
+        if (perms.distribution) on.push('التوزيعة');
+        logChange('perms', 'صلاحيات ' + name + ': ' + (on.length ? on.join('، ') : 'لا شيء'), {});
+      }
       bumpStaffVer();
       closeSheet();
       toast('تم حفظ بيانات ' + name.split(' ')[0]);
@@ -5618,7 +5647,7 @@
   }
 
   function setView(v) {
-    if (v === 'admin' && state.role !== 'head' && state.role !== 'supervisor' && state.role !== 'asup') v = 'home';
+    if (v === 'admin' && state.role !== 'head' && state.role !== 'supervisor' && state.role !== 'asup' && !canDist()) v = 'home';
     if (v === 'staff' && state.role !== 'head' && state.role !== 'supervisor') v = 'home';
     if (v === 'wish' && !state.wishInit) {
       state.wishInit = true;
@@ -6610,7 +6639,7 @@
     var at = document.querySelector('.tab[data-tab="admin"]');
     if (!at) return;
     /* display:flex في CSS يتغلّب على سمة hidden، فلازم important */
-    if (state.role === 'head' || state.role === 'supervisor' || state.role === 'asup') at.style.removeProperty('display');
+    if (state.role === 'head' || state.role === 'supervisor' || state.role === 'asup' || canDist()) at.style.removeProperty('display');
     else at.style.setProperty('display', 'none', 'important');
   }
 
@@ -6642,7 +6671,13 @@
   var CASE_FEED = ['رضاعة', 'اعتيادي', 'NPO', 'رايل'];
   var CASE_PHYSIO = ['صدر', 'صدر وعضلات'];
 
-  function canEditCases() { return state.role === 'head' || state.role === 'supervisor'; }
+  /* صلاحيات إضافية تُمنح لعضو عادي من الطاقم: بيبقى ممرض عادي، وبس بتتفتح له شاشات محددة.
+     الدور نفسه ما بيتغيّرش، فما بيطلعش من التوزيعة ولا من العدّ ولا بيتحوّل بيتُه للوحة القسم. */
+  function hasPerm(k) { return !!(state.perms && state.perms[k] === true); }
+  function canCases() { return state.role === 'head' || state.role === 'supervisor' || hasPerm('cases'); }
+  function canDist() { return state.role === 'head' || state.role === 'supervisor' || hasPerm('distribution'); }
+
+  function canEditCases() { return canCases(); }
   function caseListDef(k) {
     for (var i = 0; i < CASE_LISTS.length; i++) if (CASE_LISTS[i].key === k) return CASE_LISTS[i];
     return CASE_LISTS[0];
@@ -7018,19 +7053,9 @@
     var entry = caseMoveEntry(from);
     if (!entry) { toast('مفيش حالة في ' + from); return; }
     db.collection('cases').doc('current').get().then(function (doc) {
-      var fresh = { markaza: [], motawaseta: [] };
-      if (doc.exists) {
-        var parsed = null;
-        try { parsed = JSON.parse(doc.data().json || 'null'); } catch (e) { parsed = null; }
-        if (Array.isArray(parsed)) fresh.markaza = parsed;
-        else if (parsed && typeof parsed === 'object') {
-          if (Array.isArray(parsed.markaza)) fresh.markaza = parsed.markaza;
-          if (Array.isArray(parsed.motawaseta)) fresh.motawaseta = parsed.motawaseta;
-        }
-      }
+      var fresh = parseCasesDoc(doc && doc.exists ? doc.data() : null);
       var srcKey = '';
       CASE_LISTS.forEach(function (def) {
-        fresh[def.key] = Array.isArray(fresh[def.key]) ? fresh[def.key] : [];
         for (var i = 0; i < fresh[def.key].length; i++) {
           if (fresh[def.key][i] && String(fresh[def.key][i].room) === from) srcKey = def.key;
         }
@@ -7041,41 +7066,74 @@
         if (fresh[destKey][j] && String(fresh[destKey][j].room) === to) busy = fresh[destKey][j];
       }
       if (busy && !force) { caseMoveWarn(from, to, busy); return; }
-      var next = { markaza: fresh.markaza.slice(), motawaseta: fresh.motawaseta.slice() };
-      var srcList = next[srcKey].filter(function (c) { return !(c && String(c.room) === from); });
-      var destList = (destKey === srcKey) ? srcList : next[destKey].slice();
-      destList = destList.filter(function (c) { return !(c && String(c.room) === to); });
-      var moved = {};
-      Object.keys(entry).forEach(function (k) { moved[k] = entry[k]; });
-      moved.room = to;
-      destList.push(moved);
-      next[srcKey] = caseSort(srcList);
-      next[destKey] = caseSort(destList);
-      /* التاب يفضل زي ما هو: النقل ما يغيّرش الشاشة اللي واقف عليها */
-      writeCasesData(next, 'نُقلت الحالة من ' + from + ' إلى ' + to);
+      /* النقل نفسه بيتم جوه المعاملة على النسخة الطازجة */
+      writeCasesData(function (cur) {
+        var src = '';
+        CASE_LISTS.forEach(function (def) {
+          for (var i = 0; i < cur[def.key].length; i++) {
+            if (cur[def.key][i] && String(cur[def.key][i].room) === from) src = def.key;
+          }
+        });
+        if (!src) throw new Error('CASE_GONE');
+        var nextPatch = {};
+        var srcList = cur[src].filter(function (c) { return !(c && String(c.room) === from); });
+        var destList = (destKey === src) ? srcList : cur[destKey].slice();
+        destList = destList.filter(function (c) { return !(c && String(c.room) === to); });
+        var moved = {};
+        Object.keys(entry).forEach(function (k) { moved[k] = entry[k]; });
+        moved.room = to;
+        destList.push(moved);
+        nextPatch[src] = caseSort(srcList);
+        nextPatch[destKey] = caseSort(destList);
+        return nextPatch;
+      }, 'نُقلت الحالة من ' + from + ' إلى ' + to);
     }).catch(function (e) {
       if (window.console) console.error(e);
       toast('تعذّر النقل — جرّب تاني');
     });
   }
 
+  /* الحفظ في معاملة واحدة: نقرأ الوثيقة من جديد جوّه المعاملة، ونطبّق القايمة اللي
+     اتغيّرت بس على النسخة الطازجة، ونكتبها. جهازان بيحفظوا في نفس الوقت ما بيمسحوش
+     شغل بعض: كل واحد بيطبّق تعديله على آخر نسخة، مش على نسخة الذاكرة القديمة. */
   function writeCases(key, list, msg) {
-    var next = {};
-    CASE_LISTS.forEach(function (d) { next[d.key] = casesOf(d.key).slice(); });
-    next[key] = list;
-    writeCasesData(next, msg, key);
+    writeCasesData(function () {
+      var patch = {};
+      patch[key] = list;
+      return patch;
+    }, msg, key);
   }
 
-  function writeCasesData(next, msg, focusKey) {
+  function parseCasesDoc(data) {
+    var out = {};
+    try {
+      var parsed = JSON.parse((data && data.json) || '{}');
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) out = parsed;
+    } catch (e) { out = {}; }
+    CASE_LISTS.forEach(function (d) { if (!Array.isArray(out[d.key])) out[d.key] = []; });
+    return out;
+  }
+
+  function writeCasesData(patchOrFn, msg, focusKey) {
     var by = state.myName || '';
     if (!by) { try { var me = nurseById(state.me); by = (me && me.name) || ''; } catch (e) { } }
-    db.collection('cases').doc('current').set({
-      json: JSON.stringify(next),
-      updatedAt: nowTs(),
-      updatedBy: state.uid,
-      updatedByName: by
-    }).then(function () {
-      state.cases = next;
+    var ref = db.collection('cases').doc('current');
+    return db.runTransaction(function (tx) {
+      return tx.get(ref).then(function (snap) {
+        var cur = parseCasesDoc(snap && snap.exists ? snap.data() : null);
+        var patch = (typeof patchOrFn === 'function') ? patchOrFn(cur) : patchOrFn;
+        if (!patch) throw new Error('CASE_GONE');
+        Object.keys(patch).forEach(function (k) { cur[k] = patch[k]; });
+        tx.set(ref, {
+          json: JSON.stringify(cur),
+          updatedAt: nowTs(),
+          updatedBy: state.uid,
+          updatedByName: by
+        });
+        return cur;
+      });
+    }).then(function (cur) {
+      state.cases = cur;
       state.casesLoaded = true;
       state.casesError = '';
       state.casesBy = by;
@@ -7085,7 +7143,7 @@
       toast(msg);
     }).catch(function (e) {
       if (window.console) console.error(e);
-      toast('تعذّر الحفظ — جرّب تاني');
+      toast(e && e.message === 'CASE_GONE' ? 'الحالة مش موجودة دلوقتي — افتح التحديث' : 'تعذّر الحفظ — جرّب تاني');
     });
   }
 
@@ -7101,7 +7159,7 @@
     $$('.tab').forEach(function (b) {
       var tabName = b.getAttribute('data-tab');
       var ok = true;
-      if (tabName === 'admin') ok = state.role === 'head' || state.role === 'supervisor' || state.role === 'asup';
+      if (tabName === 'admin') ok = state.role === 'head' || state.role === 'supervisor' || state.role === 'asup' || canDist();
       else if (tabName === 'staff') ok = state.role === 'head' || state.role === 'supervisor';
       b.hidden = !ok;
     });
@@ -8430,6 +8488,7 @@
   }
 
   function finishAuth(prof) {
+    state.perms = (prof && prof.perms && typeof prof.perms === 'object') ? prof.perms : {};
     state.me = prof.nurseId;
     state.myName = prof.name || '';
     state.role = prof.role === 'head' ? 'head'
